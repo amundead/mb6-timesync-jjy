@@ -59,6 +59,8 @@ void esp_deep_sleep_start(){events+="sleep;";++slept;}
 struct {template<class T>void println(T){} template<class T>void print(T){} void flush(){}}Serial;
 struct {void clearDisplay(){} void setTextSize(int){} void setCursor(int,int){} template<class T>void println(T){} void display(){} void oled_command(int){}}oled;
 uint32_t savedWakeToken=0;
+uint32_t sleepTraceKind=0;
+int64_t sleepTraceTargetUs=0,sleepTestAt=0;
 int stateMux=0;
 int64_t clockUs=1000000;
 uint32_t ms=0,ntpSyncSeen=0;
@@ -197,6 +199,18 @@ int main(){
  assert(daily_shutdown::nextWakeUtcUs(wake*1000000)==(wake+86400)*1000000);
  assert(daily_shutdown::nextWakeUtcUs(wake*1000000+1)==(wake+86400)*1000000);
  assert(daily_shutdown::nextWakeUtcUs(0)==0);
+ // Reported regression: 17 Nov 23:32 must preview wake after 18 Nov sleep.
+ for(int minute=0;minute<1440;++minute) {
+   const int64_t now=day+minute*60;
+   const int64_t sleep=minute<250?at:at+86400;
+   const int64_t preview=daily_shutdown::plannedWakeUtcUs(now*1000000,sleep);
+   assert(preview==(minute<250?wake:wake+86400)*1000000);
+   assert(preview>sleep*1000000);
+ }
+ assert(daily_shutdown::plannedWakeUtcUs((wake+1)*1000000,at)==(wake+86400)*1000000);
+ // Test only when neither automatic nor manual TX can start.
+ for(int h=0;h<2;++h)for(int f=0;f<2;++f)for(int m=0;m<2;++m)for(int a=0;a<2;++a)
+   assert(daily_shutdown::canTest(h,f,m,a)==bool(h&&!f&&!m&&!a));
 
  // Execute the real sleep-entry function with GPIO/timer/Wi-Fi substitutes.
  auto prepare=[&](bool wakeEnabled){
@@ -204,27 +218,54 @@ int main(){
    failWake=failRtc=failStop=false;hardwareOk=true;events.clear();slept=0;
    timerArmed=true;timerDelay=0;ms=0;clockUs=at*1000000;savedWakeToken=0;
  };
- prepare(false);enterScheduledSleep();
+ prepare(false);enterScheduledSleep(0);
  assert(slept==1 && !timerArmed && savedWakeToken==0 && shared.inhibit);
  assert(events.find("hold;")<events.find("sleep;"));
  assert(events.find("duty0;")<events.find("hold;"));
- prepare(true);enterScheduledSleep();
+ prepare(true);enterScheduledSleep(0);
  assert(slept==1 && timerArmed && savedWakeToken==daily_shutdown::WAKE_TOKEN);
  assert(timerDelay==uint64_t((wake-at)*1000000));
  assert(events.find("clearWake;")<events.find("timer;"));
  assert(events.find("timer;")<events.find("sleep;"));
  assert(events.find("timer;")<events.find("wifiOff;"));
  assert(daily_shutdown::restoreWake(true,true,savedWakeToken));
- prepare(true);failWake=true;enterScheduledSleep();
+ prepare(true);failWake=true;enterScheduledSleep(0);
  assert(slept==0 && shutdownFault && !hardwareOk && shared.outputFault);
  assert(events.find("wifiOff;")==std::string::npos);
- prepare(true);failRtc=true;enterScheduledSleep();
+ prepare(true);failRtc=true;enterScheduledSleep(0);
  assert(slept==0 && shutdownFault && events.find("timer;")==std::string::npos);
- prepare(true);failStop=true;enterScheduledSleep();
+ prepare(true);failStop=true;enterScheduledSleep(0);
  assert(slept==0 && shutdownFault && events.find("hold;")==std::string::npos);
- prepare(true);ack=false;enterScheduledSleep();
+ prepare(true);ack=false;enterScheduledSleep(0);
  assert(slept==0 && shutdownFault && ms==200 && events.find("hold;")==std::string::npos);
  ack=true;
+ // One-shot uses the actual sleep path and preserves the daily wake choice.
+ for(bool enabled:{false,true}) {
+   prepare(enabled);enterScheduledSleep(60000000ULL);
+   assert(slept==1 && timerArmed && timerDelay==60000000ULL);
+   assert(sleepTraceKind==2 && sleepTraceTargetUs==clockUs+60000000LL);
+   assert(savedWakeToken==(enabled?daily_shutdown::WAKE_TOKEN:0));
+   assert(shared.wakeEnabled==enabled);
+ }
+ prepare(false);shared.synced=false;shared.autoEnabled=false;
+ action("sleep_test");
+ serviceScheduledSleep();assert(slept==0);
+ clockUs+=5000000;serviceScheduledSleep();
+ assert(slept==1 && timerDelay==60000000ULL && sleepTestAt==0);
+ prepare(false);shared.autoEnabled=false;action("sleep_test");
+ shared.autoEnabled=true;serviceScheduledSleep();assert(slept==0 && sleepTestAt==0);
+ prepare(false);shared.synced=false;shared.autoEnabled=false;
+ assert(action("sleep_test").find("queued")!=std::string::npos);
+ assert(sleepTestAt==clockUs+5000000);
+ assert(action("manual").find("ERROR")==0);
+ action("stop");assert(sleepTestAt==0);
+ prepare(false);shared.autoEnabled=true;
+ assert(action("sleep_test").find("ERROR")==0);
+ prepare(false);shared.manualUntil=clockUs+1000000;
+ assert(action("sleep_test").find("ERROR")==0);
+ prepare(false);failWake=true;enterScheduledSleep(60000000ULL);
+ assert(!slept && shutdownFault && sleepTraceKind==0);
+ puts("PASS: wake-after-sleep preview across all day minutes, Manual rollover, 60s real sleep path, unchanged checkbox, test guards/cancel and timer failure.");
  puts("PASS: actual sleep entry mutes/holds LOW, clears wake sources, timer ON/OFF, retains token, and refuses sleep after timer/RTC/stop/mute failures.");
  puts("PASS: sleep opt-in/default OFF, NVS reboot/failure, RTC timer-only retention, power-reset OFF, manual defer, disable/re-enable, 1440 wake times and microsecond boundaries.");
  puts("PASS: 8 selections x 1440 minutes, next event, manual override, settings migration/reboot, empty selection, API validation, save failure and mute timeout.");

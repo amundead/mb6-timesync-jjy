@@ -1,4 +1,4 @@
-/* MB6 TimeSync v0.4.7-pwm-test - original ESP32-WROOM, Arduino ESP32 3.x.
+/* MB6 TimeSync v0.4.7-wakeup-test - original ESP32-WROOM, Arduino ESP32 3.x.
  * USB 5V powers ESP32/expansion board and MT3608 input.
  * GPIO25 (3.3V) -> 1k resistor -> TC4420 INPUT; INPUT -> 10k -> GND.
  * Same GPIO25 junction -> 220 ohm resistor -> LED anode; cathode -> GND.
@@ -233,6 +233,14 @@ int64_t nextWakeUtcUs(int64_t utcUs) {
   if(target<=utcUs)target+=DAY_SECONDS*SECOND_US;
   return target;
 }
+// Preview the wake AFTER the next scheduled sleep, including Manual deferral.
+int64_t plannedWakeUtcUs(int64_t nowUs,int64_t sleepUtc) {
+  const int64_t sleepUs=sleepUtc*SECOND_US;
+  return nextWakeUtcUs(nowUs>sleepUs?nowUs:sleepUs);
+}
+bool canTest(bool hardware,bool fault,bool manual,bool automatic) {
+  return hardware && !fault && !manual && !automatic;
+}
 class Policy {
  public:
   bool update(int64_t utc,int64_t mono,bool freshTime,bool manual,bool enabled=true) {
@@ -296,6 +304,10 @@ inline const char *modeName(const SharedState &s,int64_t mono) {
 SharedState shared;
 // Retained across timer deep-sleep wake only; never stored in flash/NVS.
 RTC_DATA_ATTR uint32_t savedWakeToken=0;
+RTC_DATA_ATTR uint32_t sleepTraceKind=0; // 1=daily timer, 2=60s test, 3=no timer
+RTC_DATA_ATTR int64_t sleepTraceTargetUs=0;
+String bootInfo="--",sleepEvidence="No retained sleep record";
+int64_t sleepTestAt=0; // Main-loop only; one shot, never persisted.
 portMUX_TYPE stateMux=portMUX_INITIALIZER_UNLOCKED;
 jjy::Engine engine;
 esp_timer_handle_t envelopeTimer=nullptr;
@@ -533,7 +545,9 @@ String wakeupStatus() {
   if(!s.wakeEnabled)return "Auto Wakeup OFF; USB/EN to wake";
   if(!s.sleepEnabled)return "23:40 MY enabled; Auto Deep Sleep is OFF";
   if(!s.synced)return "23:40 MY; waiting first NTP";
-  return myTime(daily_shutdown::nextWakeUtcUs(static_cast<int64_t>(time(nullptr))*1000000)/1000000,true);
+  if(!shutdownPolicy.armed())return "Waiting for sleep schedule";
+  return myTime(daily_shutdown::plannedWakeUtcUs(
+    static_cast<int64_t>(time(nullptr))*1000000,shutdownPolicy.deadlineUtc())/1000000,true);
 }
 void shutdownFailed(const char *reason) {
   shutdownFault=true;
@@ -544,7 +558,8 @@ void shutdownFailed(const char *reason) {
   Serial.print("Shutdown error: ");
   Serial.println(reason);
 }
-void enterScheduledSleep() {
+void enterScheduledSleep(uint64_t testDurationUs) {
+  const bool testing=testDurationUs!=0;
   // Freeze NTP generation changes before requesting the timer's mute handshake.
   stopNtpClient();
   // Mute through the same generation handshake used for Preferences writes.
@@ -592,27 +607,38 @@ void enterScheduledSleep() {
     oled.setTextSize(1);
     oled.setCursor(0,0);
     oled.println("MB6 TimeSync");
-    oled.println("04:10 shutdown");
+    oled.println(testing?"60s wakeup test":"04:10 shutdown");
     oled.println("TX OFF / Sleeping");
-    oled.println(snapshot().wakeEnabled?"Wake:23:40 MY":"USB OFF/ON to wake");
+    oled.println(testing?"Wake in 60 seconds":snapshot().wakeEnabled?"Wake:23:40 MY":"USB OFF/ON to wake");
     oled.display();
     delay(500);
   }
-  Serial.println(snapshot().wakeEnabled?"Deep sleep; timer wake at 23:40 MY.":
+  Serial.println(testing?"Deep sleep TEST; timer wake in 60s.":snapshot().wakeEnabled?"Deep sleep; timer wake at 23:40 MY.":
                  "Deep sleep; USB OFF/ON or EN/reset to restart.");
   Serial.flush();
-  const bool wake=snapshot().wakeEnabled;
-  savedWakeToken=wake?daily_shutdown::WAKE_TOKEN:0;
+  const bool selectedWake=snapshot().wakeEnabled;
+  const bool wake=testing || selectedWake;
+  // The test forces only this timer; it must not enable the daily checkbox.
+  savedWakeToken=selectedWake?daily_shutdown::WAKE_TOKEN:0;
+  sleepTraceKind=0;
+  sleepTraceTargetUs=0;
   if(wake) {
     struct timeval now;
     gettimeofday(&now,nullptr);
     const int64_t utcUs=static_cast<int64_t>(now.tv_sec)*1000000+now.tv_usec;
-    const int64_t target=daily_shutdown::nextWakeUtcUs(utcUs);
+    const int64_t target=testing?utcUs+static_cast<int64_t>(testDurationUs):daily_shutdown::nextWakeUtcUs(utcUs);
     if(target<=utcUs || esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(target-utcUs))!=ESP_OK) {
-      shutdownFailed("could not arm 23:40 wake timer");
+      shutdownFailed("could not arm wake timer");
       return;
     }
+    sleepTraceTargetUs=target;
+    char message[128];
+    snprintf(message,sizeof(message),"Wake timer ARMED: %llu us; target UTC us=%lld; mode=%s",
+      static_cast<unsigned long long>(target-utcUs),static_cast<long long>(target),testing?"TEST":"DAILY");
+    Serial.println(message);
   }
+  sleepTraceKind=testing?2:wake?1:3;
+  Serial.flush();
   // Leave the Web UI/OLED available if configuring the wake timer failed.
   if(oledOk)oled.oled_command(SH110X_DISPLAYOFF);
   WiFi.disconnect(true);
@@ -623,8 +649,18 @@ void serviceScheduledSleep() {
   if(shutdownFault)return;
   const SharedState s=snapshot();
   const int64_t mono=esp_timer_get_time();
+  if(sleepTestAt) {
+    if(!daily_shutdown::canTest(hardwareOk,s.outputFault,manualActive(s,mono),s.autoEnabled)) {
+      sleepTestAt=0;
+      Serial.println("Sleep test cancelled: TX or hardware state changed.");
+    } else if(mono>=sleepTestAt) {
+      sleepTestAt=0;
+      enterScheduledSleep(60ULL*1000000ULL);
+      return;
+    } else return;
+  }
   if(shutdownPolicy.update(time(nullptr),mono,trusted(s,mono),manualActive(s,mono),s.sleepEnabled))
-    enterScheduledSleep();
+    enterScheduledSleep(0);
 }
 
 bool persistPreference(const char *key,uint8_t value) {
@@ -689,6 +725,14 @@ String setSchedule(uint8_t slotMask) {
 String action(const String &name) {
   SharedState s=snapshot();
   const int64_t mono=esp_timer_get_time();
+  if(name=="stop")sleepTestAt=0;
+  if(sleepTestAt)return "ERROR: sleep test pending; Stop cancels it.";
+  if(name=="sleep_test") {
+    if(shutdownFault || !daily_shutdown::canTest(hardwareOk,s.outputFault,manualActive(s,mono),s.autoEnabled))
+      return "ERROR: turn Auto OFF, finish/stop Manual and clear hardware faults first.";
+    sleepTestAt=mono+5000000;
+    return "Sleep test queued in 5s; timer wake in 60s. Stop cancels during countdown. USB must stay ON.";
+  }
   if(name=="sleep_on" || name=="sleep_off")return setSleepEnabled(name=="sleep_on");
   if(name=="wake_on" || name=="wake_off")return setWakeEnabled(name=="wake_on");
   if(name=="manual") {
@@ -770,6 +814,9 @@ String statusJson() {
   j+=",\"wakeEnabled\":"+String(s.wakeEnabled?"true":"false");
   j+=",\"sleepSaved\":"+String(sleepSaveOk?"true":"false");
   j+=",\"wakeup\":\""+wakeupStatus()+"\"";
+  j+=",\"bootInfo\":\""+bootInfo+"\"";
+  j+=",\"sleepEvidence\":\""+sleepEvidence+"\"";
+  j+=",\"sleepTestPending\":"+String(sleepTestAt?"true":"false");
   j+=",\"lastNtp\":\""+myTime(s.lastSyncUtc,true)+"\"";
   j+=",\"age\":"+String(static_cast<long>(s.lastSyncUtc?
       (mono-s.lastSyncMono)/1000000:-1));
@@ -814,7 +861,7 @@ input{width:25px;height:25px;accent-color:#58d4be}
 <path d="M9 21h6"></path>
 <path d="M8.4 7.4a5 5 0 0 1 7.2 0"></path>
 </svg></h1>
-<small>JJY 60 kHz &middot; SIRIM / Cloudflare NTP &middot; Malaysia UTC+8 &middot; v0.4.7-pwm-test</small>
+<small>JJY 60 kHz &middot; SIRIM / Cloudflare NTP &middot; Malaysia UTC+8 &middot; v0.4.7-wakeup-test</small>
 <p id="connection">Connecting...</p><section>
 <div id="clock">--</div><dl>
 <dt>Wi-Fi / NTP</dt><dd id="net">--</dd>
@@ -824,6 +871,8 @@ input{width:25px;height:25px;accent-color:#58d4be}
 <dt>Next auto slot</dt><dd id="next">--</dd>
 <dt>Auto sleep (04:10 MY)</dt><dd id="shutdown">--</dd>
 <dt>Wakeup after sleep</dt><dd id="wakeup">--</dd>
+<dt>Boot / wake reason</dt><dd id="bootInfo">--</dd>
+<dt>Previous sleep (RTC)</dt><dd id="sleepEvidence">--</dd>
 <dt>Saved sleep setting</dt><dd id="sleepSaved">--</dd>
 <dt>Last NTP (MY)</dt><dd id="lastNtp">--</dd>
 <dt>NTP age</dt><dd id="age">--</dd>
@@ -850,6 +899,11 @@ Selepas bekalan terputus, EN/reset atau reboot biasa, ia kembali OFF.
 Wakeup berfungsi apabila peranti tidur dan bekalan USB kekal ON.</p>
 <p class="muted">Timer RTC mungkin tersasar sedikit. Selepas bangun, Wi-Fi dan NTP disambung semula.
 Jika Auto Deep Sleep OFF, peranti kekal berjaga walaupun Auto Wakeup ditanda.</p>
+<div class="buttons"><button id="sleepTest" disabled>Test Sleep / Wake · 60s</button></div>
+<p class="muted">Ujian sekali sahaja: Auto mesti OFF dan Manual tidak aktif.
+Tidur selepas 5 saat, bangun selepas kira-kira 60 saat. Stop membatalkan countdown.
+Kekalkan USB ON. Selepas bangun, reload halaman dan semak Boot / wake reason.
+Ujian tidak mengaktifkan checkbox Auto Wakeup. Rekod RTC hilang selepas bekalan putus/reset biasa.</p>
 </section>
 <section><h2>Jadual Malaysia (24 jam)</h2>
 <div class="slots">
@@ -877,7 +931,7 @@ let controlRevision=0;
 let lastNtpEvent=null;
 const slotIds=["slot0","slot1","slot2"];
 function selectedMask(){return slotIds.reduce((mask,id,i)=>mask|(el(id).checked?1<<i:0),0)}
-function disableAll(){["auto","autoSleep","autoWake","start","stop","ntp",...slotIds].forEach(id=>el(id).disabled=true)}
+function disableAll(){["auto","autoSleep","autoWake","start","stop","ntp","sleepTest",...slotIds].forEach(id=>el(id).disabled=true)}
 async function request(path,options={}){
  const controller=new AbortController();
  const timer=setTimeout(()=>controller.abort(),5000);
@@ -905,7 +959,7 @@ async function refresh(){
     el("message").textContent=s.ntpMsg;
     lastNtpEvent=s.ntpEvent;
   }
-  ["mode","tx","next","lastNtp","shutdown","wakeup"].forEach(k=>el(k).textContent=s[k]);
+  ["mode","tx","next","lastNtp","shutdown","wakeup","bootInfo","sleepEvidence"].forEach(k=>el(k).textContent=s[k]);
   el("autoSleep").checked=s.sleepEnabled;
   el("autoWake").checked=s.wakeEnabled;
   el("sleepSaved").textContent=s.sleepSaved?"OK":"SAVE ERROR";
@@ -928,6 +982,7 @@ async function refresh(){
    el("stop").disabled=false;
    el("start").disabled=!s.ntp||!s.hardware||s.manual;
    el("ntp").disabled=!s.wifi;
+   el("sleepTest").disabled=!s.hardware||s.auto||s.manual||s.sleepTestPending;
   }
  }catch(e){
   if(busy||revision!==controlRevision)return;
@@ -968,6 +1023,7 @@ slotIds.forEach(id=>el(id).onchange=()=>control("schedule",{mask:String(selected
 el("start").onclick=()=>control("manual");
 el("stop").onclick=()=>control("stop");
 el("ntp").onclick=()=>control("ntp");
+el("sleepTest").onclick=()=>control("sleep_test");
 refresh();
 setInterval(refresh,3000);
 </script></html>
@@ -1109,6 +1165,23 @@ void setup() {
   pinMode(26,INPUT);
   pinMode(27,INPUT);
   Serial.begin(115200);
+  const esp_reset_reason_t reset=esp_reset_reason();
+  const esp_sleep_wakeup_cause_t cause=esp_sleep_get_wakeup_cause();
+  const char *resetName=reset==ESP_RST_DEEPSLEEP?"DEEP_SLEEP":
+    reset==ESP_RST_POWERON?"POWER_ON":reset==ESP_RST_BROWNOUT?"BROWNOUT":
+    reset==ESP_RST_EXT?"EXTERNAL_RESET":reset==ESP_RST_SW?"SOFTWARE_RESET":"OTHER_RESET";
+  bootInfo=String(resetName)+" ("+String(static_cast<int>(reset))+"); wake="+
+    (cause==ESP_SLEEP_WAKEUP_TIMER?String("TIMER"):String(static_cast<int>(cause)));
+  if(reset==ESP_RST_DEEPSLEEP && sleepTraceKind>=1 && sleepTraceKind<=3) {
+    sleepEvidence=String(sleepTraceKind==2?"60s TEST":sleepTraceKind==1?"DAILY TIMER":"NO TIMER")+
+      "; target="+(sleepTraceTargetUs>=1704067200LL*1000000?
+      myTime(sleepTraceTargetUs/1000000,true):String("no synced clock"));
+    if(cause==ESP_SLEEP_WAKEUP_TIMER)sleepEvidence+="; timer wake observed";
+  } else {
+    sleepTraceKind=0;sleepTraceTargetUs=0;
+  }
+  Serial.println(bootInfo);
+  Serial.println(sleepEvidence);
   shared.wakeEnabled=daily_shutdown::restoreWake(
     esp_reset_reason()==ESP_RST_DEEPSLEEP,
     esp_sleep_get_wakeup_cause()==ESP_SLEEP_WAKEUP_TIMER,savedWakeToken);
@@ -1157,7 +1230,7 @@ void setup() {
     digitalWrite(TX_PIN,LOW);
   }
   Serial.println(
-    "MB6 TimeSync v0.4.7-pwm-test: open http://IP-on-OLED on your home WiFi.");
+    "MB6 TimeSync v0.4.7-wakeup-test: open http://IP-on-OLED on your home WiFi.");
   serialCommand('?');
 }
 void loop() {

@@ -12,6 +12,38 @@ MB6 TimeSync mendapatkan masa melalui Wi-Fi dan NTP, kemudian menjana isyarat ma
 
 Nama repositori: [`amundead/mb6-timesync-jjy`](https://github.com/amundead/mb6-timesync-jjy).
 
+## Firmware diagnostik — v0.4.7-wakeup-test, 17 November 2026
+
+Branch [`0.4.7-wakeup-test`](https://github.com/amundead/mb6-timesync-jjy/tree/0.4.7-wakeup-test) dibina daripada `0.4.7-pwm-test`. Pengguna melaporkan profil PWM 1-bit lebih stabil dan jarak lebih jauh; profil ini dikekalkan: **60 kHz, 1-bit, duty 1 = 50%, idle 0**. Branch ini menyiasat laporan tidak bangun pada 23:40; ia **belum membuktikan punca atau menyelesaikan kegagalan pada board**.
+
+### Perubahan
+
+- Betulkan **Wakeup after sleep**: sasaran berdasarkan waktu tidur seterusnya, termasuk lintasan tarikh. Contoh pada 17/11 23:32, tidur seterusnya 18/11 04:10 → preview bangun 18/11 23:40. Dahulu preview menunjukkan 17/11 23:40. Jika Manual menangguhkan tidur, sasaran sebenar dikira semula ketika hendak tidur.
+- Tambah **Boot / wake reason** dalam Web UI/API dan Serial: nama + nombor sebab reset, serta `TIMER` jika bangun melalui RTC timer.
+- Tambah **Previous sleep (RTC)**: jenis tidur, sasaran yang dipasang dan pengesahan timer wake selepas boot jika bukti RTC masih tersedia. Rekod tidak ditulis ke NVS dan **hilang selepas OFF/ON USB atau reset biasa**. `POWER_ON` selepas kitaran USB tidak membuktikan sebab kegagalan sebelumnya.
+- Log Serial `Wake timer ARMED` menunjukkan tempoh mikrosaat dan sasaran selepas API berjaya. Ini bukti konfigurasi diterima, bukan jaminan bekalan/RTC kekal berfungsi sepanjang tidur.
+- Butang **Test Sleep / Wake · 60s** menggunakan laluan mute TX, GPIO25 LOW/hold, timer dan boot yang sama. Countdown 5 saat memberi masa respons POST dihantar; kemudian tidur kira-kira 60 saat. Ujian tidak memerlukan NTP, tidak berulang dan tidak menukar checkbox Auto Wakeup.
+- Ujian hanya dibenarkan dengan **Auto OFF**, Manual tidak aktif dan tiada ralat output/shutdown. `Stop` membatalkan countdown. Timer gagal dipasang → tiada deep sleep.
+- Auto Deep Sleep harian 04:10, wakeup harian 23:40, NVS jadual, pilihan waktu dan polisi wakeup OFF selepas power loss/reset biasa diteruskan. Sejarah 0.4.4 dan seterusnya dikekalkan di bawah.
+
+### Cara uji board
+
+1. Isi placeholder Wi-Fi sendiri, upload `sketch_sep23a2.ino` daripada branch ini. Sahkan label **v0.4.7-wakeup-test**. Tiada SSID/kata laluan sebenar disimpan di repo.
+2. Uji ESP32 + OLED dahulu dengan keseluruhan sambungan kuasa/isyarat litar pemancar diasingkan, khususnya TC4420 yang dilaporkan panas sebelum TX. Kekalkan adapter/kabel yang hendak diuji. Jangan sambung semula komponen yang terlalu panas untuk ujian ini.
+3. Dalam Web UI, **Stop TX + Auto OFF**. Tekan **Test Sleep / Wake · 60s**. Tidak perlu menanda Auto Deep Sleep/Auto Wakeup untuk ujian satu kali ini.
+4. Selepas 5 saat UI akan offline/OLED padam. **Biarkan USB ON**. Selepas kira-kira 60 saat, beri masa sambungan Wi-Fi, reload halaman (IP mungkin berubah; rujuk OLED).
+5. Catat **Boot / wake reason**: sepatutnya `DEEP_SLEEP (8); wake=TIMER`; Previous sleep menunjukkan `60s TEST` dan `timer wake observed`. Catat checkbox Auto Wakeup sebelum/selepas: ia mesti kekal pada pilihan asal.
+6. Jika tidak bangun, ambil bacaan 5V/GND dan 3V3/GND sebelum kitaran USB. Jika ada Serial, simpan log 115200 dari sebelum tidur. Menghidupkan semula USB memadam bukti RTC; jangan anggap `POWER_ON` selepas itu sebagai sebab kegagalan asal.
+7. Jika ujian pendek lulus, tanda semula Auto schedule, slot yang dikehendaki, Auto Deep Sleep dan Auto Wakeup untuk ujian 04:10 → 23:40 sebenar. Ujian pendek tidak membuktikan kestabilan tidur 19.5 jam.
+
+### Pengesahan branch ini
+
+Ujian host menjalankan kod sebenar untuk preview setiap minit sepanjang hari/lintasan tarikh, kawalan/cancel/countdown ujian, timer 60 saat, pengekalan checkbox, kegagalan pemasangan timer serta regresi jadual/sleep/Web UI. Semuanya lulus. Simulasi GPIO/RTC tidak mengesahkan perkakasan. **Compile penuh Arduino ESP32 dan ujian pada board belum dilakukan untuk perubahan ini**; keputusan compile versi induk di bawah bukan pengesahan build ini.
+
+Rujukan: [Timer wakeup tutorial](https://randomnerdtutorials.com/esp32-timer-wake-up-deep-sleep/) dan [API rasmi Espressif](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/sleep_modes.html).
+
+## Rekod versi terdahulu
+
 ## Firmware ujian — v0.4.7-pwm-test
 
 Branch **[`0.4.7-pwm-test`](https://github.com/amundead/mb6-timesync-jjy/tree/0.4.7-pwm-test)** ialah profil diagnostik berasaskan `0.4.7`, untuk membandingkan gejala bunyi dan kemungkinan reset yang dilaporkan selepas update daripada `0.4.5`.

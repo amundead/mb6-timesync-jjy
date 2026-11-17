@@ -8,7 +8,7 @@ const elements=new Map([...ids].map(id=>[id,{textContent:'',disabled:true,checke
 const el=id=>{assert.ok(elements.has(id),'Unknown element '+id);return elements.get(id)};
 let data={time:'12:00:00 AM',ip:'192.168.0.180',wifi:true,ntp:true,hardware:true,
  ntpTarget:'--',ntpSource:'SIRIM',ntpServer:'ntp1.sirim.my',ntpMsg:'NTP synced: SIRIM',ntpEvent:1,
- sleepEnabled:false,wakeEnabled:false,sleepSaved:true,wakeup:'Auto Wakeup OFF',age:0,manual:false,started:0,aborted:0,saved:true,auto:false,slotMask:7,shutdown:'04:10 MY'};
+ sleepEnabled:false,wakeEnabled:false,sleepSaved:true,wakeup:'Auto Wakeup OFF',sleepTestPending:false,bootInfo:'DEEP_SLEEP; wake=TIMER',sleepEvidence:'60s TEST; timer wake observed',age:0,manual:false,started:0,aborted:0,saved:true,auto:false,slotMask:7,shutdown:'04:10 MY'};
 let posts=[],offline=false,pendingStatus=null;
 const context={document:{getElementById:el},AbortController,setTimeout,clearTimeout,
  URLSearchParams,setInterval:()=>{},fetch:async(url,options)=>{
@@ -34,6 +34,16 @@ vm.createContext(context);vm.runInContext(script,context);
 const settle=()=>new Promise(r=>setImmediate(r));
 (async()=>{
  await settle();
+ assert.equal(el('bootInfo').textContent,data.bootInfo);
+ assert.equal(el('sleepEvidence').textContent,data.sleepEvidence);
+ assert.equal(el('sleepTest').disabled,false);
+ await el('sleepTest').onclick();
+ assert.deepEqual(posts.at(-1),{cmd:'sleep_test'});
+ for(const state of [{auto:true},{manual:true},{hardware:false},{sleepTestPending:true}]) {
+   const before={...data};data={...data,...state};await vm.runInContext('refresh()',context);
+   assert.equal(el('sleepTest').disabled,true);data=before;
+ }
+ await vm.runInContext('refresh()',context);
  assert.equal(el('ntpSource').textContent,'SIRIM (ntp1.sirim.my)');
  assert.equal(el('shutdown').textContent,'04:10 MY');
  for(let mask=0;mask<8;mask++){
