@@ -12,59 +12,26 @@ MB6 TimeSync mendapatkan masa melalui Wi-Fi dan NTP, kemudian menjana isyarat ma
 
 Nama repositori: [`amundead/mb6-timesync-jjy`](https://github.com/amundead/mb6-timesync-jjy).
 
-## Firmware diagnostik — v0.4.7-wakeup-test, 17 November 2026
+## Firmware v0.4.8 — 18 November 2026
 
-Branch [`0.4.7-wakeup-test`](https://github.com/amundead/mb6-timesync-jjy/tree/0.4.7-wakeup-test) dibina daripada `0.4.7-pwm-test`. Pengguna melaporkan profil PWM 1-bit lebih stabil dan jarak lebih jauh; profil ini dikekalkan: **60 kHz, 1-bit, duty 1 = 50%, idle 0**. Branch ini menyiasat laporan tidak bangun pada 23:40; ia **belum membuktikan punca atau menyelesaikan kegagalan pada board**.
+Branch [`0.4.8`](https://github.com/amundead/mb6-timesync-jjy/tree/0.4.8) dibina daripada [commit `0.4.7-wakeup-test`](https://github.com/amundead/mb6-timesync-jjy/commit/77d106dfd10fc5b32fbb23f6af54126f3b1afa29). Pengguna melaporkan ujian bangun 60 saat kelihatan berjaya pada versi diagnostik. PWM **60 kHz, 1-bit, duty 1 = 50%, idle 0, GPIO25** dan diagnostik sebab bangun dikekalkan. Butang ujian tidur 60 saat dikeluarkan.
 
-### Perubahan
+| Tab | Kandungan |
+| --- | --- |
+| **Status** | Masa Malaysia, Wi-Fi dan NTP, mod/TX, slot dan jadual kuasa seterusnya, bingkai/abort dan sebab boot atau bangun |
+| **Konfig** | Manual, Stop TX, Sync NTP, sehingga 12 waktu TX harian, serta waktu dan checkbox Auto Deep Sleep / Auto Wakeup |
+| **Log** | 30 rekod terkini: sambungan Wi-Fi, percubaan/sumber NTP, reset/brownout, tidur/bangun, serta ralat firmware yang dikesan |
 
-- Betulkan **Wakeup after sleep**: sasaran berdasarkan waktu tidur seterusnya, termasuk lintasan tarikh. Contoh pada 17/11 23:32, tidur seterusnya 18/11 04:10 → preview bangun 18/11 23:40. Dahulu preview menunjukkan 17/11 23:40. Jika Manual menangguhkan tidur, sasaran sebenar dikira semula ketika hendak tidur.
-- Tambah **Boot / wake reason** dalam Web UI/API dan Serial: nama + nombor sebab reset, serta `TIMER` jika bangun melalui RTC timer.
-- Tambah **Previous sleep (RTC)**: jenis tidur, sasaran yang dipasang dan pengesahan timer wake selepas boot jika bukti RTC masih tersedia. Rekod tidak ditulis ke NVS dan **hilang selepas OFF/ON USB atau reset biasa**. `POWER_ON` selepas kitaran USB tidak membuktikan sebab kegagalan sebelumnya.
-- Log Serial `Wake timer ARMED` menunjukkan tempoh mikrosaat dan sasaran selepas API berjaya. Ini bukti konfigurasi diterima, bukan jaminan bekalan/RTC kekal berfungsi sepanjang tidur.
-- Butang **Test Sleep / Wake · 60s** menggunakan laluan mute TX, GPIO25 LOW/hold, timer dan boot yang sama. Countdown 5 saat memberi masa respons POST dihantar; kemudian tidur kira-kira 60 saat. Ujian tidak memerlukan NTP, tidak berulang dan tidak menukar checkbox Auto Wakeup.
-- Ujian hanya dibenarkan dengan **Auto OFF**, Manual tidak aktif dan tiada ralat output/shutdown. `Stop` membatalkan countdown. Timer gagal dipasang → tiada deep sleep.
-- Auto Deep Sleep harian 04:10, wakeup harian 23:40, NVS jadual, pilihan waktu dan polisi wakeup OFF selepas power loss/reset biasa diteruskan. Sejarah 0.4.4 dan seterusnya dikekalkan di bawah.
+Waktu dalam Konfig menggunakan format **HH:MM 24 jam, waktu Malaysia**. Klik **Simpan konfigurasi** selepas membuat perubahan. Slot lama 23:59 / 01:59 / 03:59, pilihan Auto TX dan Auto Deep Sleep dimuatkan daripada tetapan versi lama jika belum ada konfigurasi v0.4.8. Waktu tidur/bangun asal kekal sebagai nilai lalai (04:10 / 23:40).
 
-### Cara uji board
+### Rekod versi diagnostik
 
-1. Isi placeholder Wi-Fi sendiri, upload `sketch_sep23a2.ino` daripada branch ini. Sahkan label **v0.4.7-wakeup-test**. Tiada SSID/kata laluan sebenar disimpan di repo.
-2. Uji ESP32 + OLED dahulu dengan keseluruhan sambungan kuasa/isyarat litar pemancar diasingkan, khususnya TC4420 yang dilaporkan panas sebelum TX. Kekalkan adapter/kabel yang hendak diuji. Jangan sambung semula komponen yang terlalu panas untuk ujian ini.
-3. Dalam Web UI, **Stop TX + Auto OFF**. Tekan **Test Sleep / Wake · 60s**. Tidak perlu menanda Auto Deep Sleep/Auto Wakeup untuk ujian satu kali ini.
-4. Selepas 5 saat UI akan offline/OLED padam. **Biarkan USB ON**. Selepas kira-kira 60 saat, beri masa sambungan Wi-Fi, reload halaman (IP mungkin berubah; rujuk OLED).
-5. Catat **Boot / wake reason**: sepatutnya `DEEP_SLEEP (8); wake=TIMER`; Previous sleep menunjukkan `60s TEST` dan `timer wake observed`. Catat checkbox Auto Wakeup sebelum/selepas: ia mesti kekal pada pilihan asal.
-6. Jika tidak bangun, ambil bacaan 5V/GND dan 3V3/GND sebelum kitaran USB. Jika ada Serial, simpan log 115200 dari sebelum tidur. Menghidupkan semula USB memadam bukti RTC; jangan anggap `POWER_ON` selepas itu sebagai sebab kegagalan asal.
-7. Jika ujian pendek lulus, tanda semula Auto schedule, slot yang dikehendaki, Auto Deep Sleep dan Auto Wakeup untuk ujian 04:10 → 23:40 sebenar. Ujian pendek tidak membuktikan kestabilan tidur 19.5 jam.
-
-### Pengesahan branch ini
-
-Ujian host menjalankan kod sebenar untuk preview setiap minit sepanjang hari/lintasan tarikh, kawalan/cancel/countdown ujian, timer 60 saat, pengekalan checkbox, kegagalan pemasangan timer serta regresi jadual/sleep/Web UI. Semuanya lulus. Simulasi GPIO/RTC tidak mengesahkan perkakasan. **Compile penuh Arduino ESP32 dan ujian pada board belum dilakukan untuk perubahan ini**; keputusan compile versi induk di bawah bukan pengesahan build ini.
-
-Rujukan: [Timer wakeup tutorial](https://randomnerdtutorials.com/esp32-timer-wake-up-deep-sleep/) dan [API rasmi Espressif](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/sleep_modes.html).
-
-## Rekod versi terdahulu
-
-## Firmware ujian — v0.4.7-pwm-test
-
-Branch **[`0.4.7-pwm-test`](https://github.com/amundead/mb6-timesync-jjy/tree/0.4.7-pwm-test)** ialah profil diagnostik berasaskan `0.4.7`, untuk membandingkan gejala bunyi dan kemungkinan reset yang dilaporkan selepas update daripada `0.4.5`.
-
-- Pulihkan tetapan PWM `0.4.5`: **LEDC 1-bit**, **duty TX 1 (50%)**, **idle 0**, pembawa nominal **60 kHz** pada GPIO25.
-- Kedua-dua checkbox sleep/wakeup, jadual TX, NTP, tempoh Manual dan semua kawalan daripada `0.4.7` dikekalkan. Selain label versi, hanya resolusi dan duty pembawa diubah dalam kod boleh laksana.
-- Ini ujian perbandingan, **bukan pengesahan bahawa PWM 8-bit ialah punca masalah**. Ujian host lulus; profil ini belum di-compile semula atau diuji pada board dalam sesi diagnostik ini.
-
-### Cara bandingkan
-
-1. Kekalkan semua komponen, pendawaian, bekalan USB dan kedudukan antena yang sama.
-2. Upload firmware branch ujian ini, isi Wi-Fi sendiri dan sahkan tajuk Web UI/Serial **v0.4.7-pwm-test**.
-3. Pastikan Manual tidak sedang aktif dan Auto TX OFF, tunggu NTP sah, kemudian tekan Manual. Catat sama ada bunyi berlaku ketika klik, ketika countdown atau ketika TX bermula pada minit berikutnya.
-4. Perhatikan sama ada OLED benar-benar boot semula dan Wi-Fi/NTP bersambung semula, atau hanya paparan berkelip. Jika reset, rekod Serial Monitor **115200 baud** dari sebelum menekan Manual.
-5. Jika gejala hilang, perubahan profil PWM menjadi faktor yang perlu disiasat. Jika kekal, ujian ini belum menerangkan sebabnya; log reset diperlukan untuk langkah seterusnya.
-
-Dokumentasi sejarah di bawah menerangkan versi induk. Untuk branch ujian ini, tetapan PWM aktif ialah **1-bit/duty 1** seperti dinyatakan di atas, menggantikan profil 8-bit/duty 127 versi induk. Branch `0.4.5`, `0.4.6` dan `0.4.7` tidak diubah oleh profil diagnostik ini.
+- **v0.4.7-wakeup-test**: membetulkan tarikh preview wakeup supaya merujuk waktu tidur seterusnya, menambah sebab reset dan jejak RTC, dan menyediakan ujian 60 saat.
+- **v0.4.7-pwm-test**: memulihkan tetapan PWM 1-bit daripada v0.4.5; dalam ujian pengguna ia dilaporkan lebih stabil dan jangkauannya lebih jauh daripada profil v0.4.7.
 
 ## Versi induk — v0.4.7, 2 November 2026
 
-Branch **[`0.4.7`](https://github.com/amundead/mb6-timesync-jjy/tree/0.4.7)** dibina daripada `0.4.6`. Web UI kini mempunyai checkbox **Auto Deep Sleep 04:10 MY** dan **Auto Wakeup 23:40 MY**, dengan simpanan tetapan yang berbeza mengikut fungsi.
+Versi **[v0.4.7](https://github.com/amundead/mb6-timesync-jjy/commit/548f5a64f387a78453f9135e79eaf4eaa22bd278)** dibina daripada `0.4.6`. Web UI memperkenalkan checkbox **Auto Deep Sleep 04:10 MY** dan **Auto Wakeup 23:40 MY**, dengan simpanan tetapan yang berbeza mengikut fungsi.
 
 ### Perubahan v0.4.7
 
@@ -75,7 +42,7 @@ Branch **[`0.4.7`](https://github.com/amundead/mb6-timesync-jjy/tree/0.4.7)** di
 - Web UI/API/Serial status JSON menunjukkan kedua-dua pilihan, status simpanan sleep dan sasaran bangun. Kawalan menggunakan POST dengan token/host validation dan perlindungan terhadap polling lama seperti kawalan jadual.
 - Sebelum tidur: TX dibisukan, GPIO25 dipegang LOW dan sumber wakeup lama dinyahaktifkan. Timer 23:40 hanya diaktifkan jika dipilih. Ralat mute, RTC hold, timer stop atau wake timer menghalang masuk deep sleep dan menyekat TX.
 - Selepas timer bangun, ESP32 boot semula, menyambung Wi-Fi, mendapatkan NTP dan memulihkan pilihan Auto TX/slot. Wakeup tidak mengaktifkan Auto TX yang sebelumnya OFF; tiada TX sebelum masa NTP sah.
-- PWM **8-bit, duty 127, idle 0, nominal 60 kHz**, OOK, tempoh TX dan susunan NTP dikekalkan daripada 0.4.6.
+- Profil v0.4.7 asal menggunakan PWM **8-bit, duty 127, idle 0, nominal 60 kHz**; kemas kini terakhir branch itu menukar duty kepada **128 (50%)**. OOK, tempoh TX dan susunan NTP diteruskan daripada 0.4.6.
 
 ### Sejarah versi
 
@@ -117,14 +84,14 @@ Konfigurasi perkakasan terdahulu menggunakan **USB 5 V → MT3608 sekitar 12 V �
 
 | Perkara | Status |
 | --- | --- |
-| Fail firmware | [`sketch_sep23a2.ino`](./sketch_sep23a2.ino), **v0.4.7**, pilihan waktu sync serta checkbox sleep/wakeup |
+| Fail firmware | [`sketch_sep23a2.ino`](./sketch_sep23a2.ino), **v0.4.8**; kekalkan `mb6_config.h` dan `mb6_log.h` dalam folder sketch yang sama |
 | NTP utama | **SIRIM:** `ntp1.sirim.my` |
 | NTP backup | **Cloudflare:** `time.cloudflare.com` |
 | Fallback | Jika SIRIM tiada respons selepas **30 saat**, cuba Cloudflare selama 30 saat. Jika kedua-duanya gagal, tunggu **120 saat** sebelum mencuba semula dari SIRIM. |
 | Paparan NTP | Msg/Web UI, OLED dan Serial menunjukkan pelayan yang sedang dicuba serta sumber sync terakhir |
-| Tempoh dan jadual | Auto **8 minit**, Manual **10 minit**; pilih 23:59, 01:59 dan/atau 03:59 melalui checkbox Web UI |
-| Wi-Fi / sleep | Wi-Fi aktif ketika berjaga. **Auto Deep Sleep 04:10 MY** hanya jika ditanda; Manual aktif ditunggu. **Auto Wakeup 23:40 MY** pilihan, kembali OFF selepas bekalan putus/reset. |
-| Pengesahan | Ujian host jadual, sleep/wakeup dan Web UI lulus. Compile penuh ESP32 Dev Module lulus; ujian board/penerimaan jam belum dilakukan. |
+| Tempoh dan jadual | Auto **8 minit**, Manual **10 minit**; sehingga 12 waktu HH:MM boleh disunting dalam Konfig |
+| Wi-Fi / sleep | Wi-Fi aktif ketika berjaga. Waktu tidur/bangun boleh diubah. Auto Deep Sleep menunggu TX tamat; tanda Auto Wakeup kembali OFF selepas bekalan putus/reset biasa. |
+| Pengesahan | Ujian host jadual, sleep/wake, log dan Web UI lulus. Compile Arduino ESP32 dan ujian perkakasan v0.4.8 belum disahkan. |
 
 Firmware repo menggunakan **SIRIM sebagai pelayan utama** dan **Cloudflare sebagai backup**. MY Pool telah dikeluarkan daripada konfigurasi. Ia menggunakan **NTP/SNTP biasa, bukan NTS**. SSID dan kata laluan dalam versi GitHub ialah placeholder yang perlu diisi sebelum upload.
 
@@ -137,10 +104,10 @@ Firmware repo menggunakan **SIRIM sebagai pelayan utama** dan **Cloudflare sebag
 - Ikon Wi-Fi, masa/NTP dan antena pada OLED.
 - Web UI untuk pancaran manual, Auto ON/OFF, Stop TX dan permintaan NTP.
 - Pancaran **manual 10 minit** dan **auto 8 minit** setiap sesi.
-- Checkbox setiap waktu sync; tetapan Auto dan pilihan waktu disimpan melalui Preferences.
-- Checkbox Auto Deep Sleep **04:10 pagi Malaysia**, ditangguh sehingga Manual TX aktif tamat; tetapan disimpan dalam NVS.
-- Checkbox Auto Wakeup **23:40 Malaysia**, disimpan dalam RTC semasa deep sleep; OFF selepas bekalan putus atau reset biasa.
-- Web UI dan status JSON/Serial memaparkan waktu tidur dan bangun seterusnya.
+- Sehingga 12 waktu sync berbentuk input teks dan checkbox; klik Simpan konfigurasi untuk menyimpan dalam Preferences.
+- Checkbox Auto Deep Sleep dan waktu boleh diubah (lalai **04:10 MY**); tunggu TX tamat, kemudian tidur.
+- Checkbox Auto Wakeup dan waktu boleh diubah (lalai **23:40 MY**). Waktu disimpan dalam flash; tanda checkbox kekal melalui timer wake dan kembali OFF selepas bekalan putus atau reset biasa.
+- Status Web UI/JSON/Serial memaparkan jadual tidur dan bangun; tab Log menyimpan 30 rekod terkini.
 - Kawalan tambahan melalui Serial Monitor.
 - TX ditahan apabila masa NTP belum sah atau sudah melebihi had usia firmware.
 
@@ -414,14 +381,14 @@ Tetapkan dua terminal antena sebagai **T1 = VOUT+ MT3608 sekitar 12 V** dan **T2
 
 Gunakan Arduino IDE dengan:
 
-- Pakej **esp32 by Espressif Systems**, siri **3.x** untuk firmware **v0.4.7** dalam repo.
+- Pakej **esp32 by Espressif Systems**, siri **3.x** untuk firmware **v0.4.8** dalam repo.
 - **Adafruit GFX Library**.
 - **Adafruit SH110X**.
 - **Adafruit BusIO**, jika diminta sebagai dependency.
 
 `WiFi`, `WebServer`, `Wire` dan `Preferences` disediakan bersama pakej ESP32. Firmware ini menggunakan API LEDC siri 3.x; pakej ESP32 2.x tidak sesuai untuk kod tersebut.
 
-1. Buka fail `.ino` firmware projek dalam Arduino IDE. Nama folder sketch perlu sama dengan nama fail `.ino` utamanya.
+1. Letakkan `sketch_sep23a2.ino`, `mb6_config.h` dan `mb6_log.h` dalam folder `sketch_sep23a2`. Buka fail `.ino` dalam Arduino IDE.
 2. Pilih board ESP32 klasik yang sepadan, contohnya **ESP32 Dev Module**, serta port USB yang betul.
 3. Masukkan SSID dan kata laluan Wi-Fi menggunakan nilai sendiri:
 
@@ -436,9 +403,9 @@ Gunakan Arduino IDE dengan:
    constexpr uint8_t TX_PIN = 25;
    constexpr uint8_t PIN_SDA = 21, PIN_SCL = 22;
    constexpr uint32_t CARRIER_HZ = 60000;
-   // Profil ujian: ledcAttachChannel(TX_PIN, CARRIER_HZ, 1, 0);
-   // Profil ujian: ledcWrite(TX_PIN, out.gate ? 1 : 0);
-   constexpr int AUTO_TX_MINUTES = 8;
+   // ledcAttachChannel(TX_PIN, CARRIER_HZ, 1, 0);
+   // ledcWrite(TX_PIN, out.gate ? 1 : 0);
+   // mb6::AUTO_MINUTES = 8 (mb6_config.h)
    constexpr int MANUAL_TX_MINUTES = 10;
    ```
 
@@ -459,24 +426,9 @@ Semua waktu jadual berikut ialah **waktu Malaysia, UTC+8**. Waktu tamat ialah pe
 | Auto | 03:59 | 04:07 | 8 minit |
 | Manual | Minit penuh seterusnya selepas arahan diterima | 10 minit selepas mula | 10 minit |
 
-Dalam kod v0.4.7, jadual mula dinyatakan sebagai minit selepas tengah malam:
+Waktu Auto di dalam jadual di atas ialah nilai lalai. Untuk tambah waktu, buka **Konfig → Jadual TX**, tekan **+ Tambah waktu**, masukkan `HH:MM`, dan tandakan slot yang ingin diaktifkan. Tekan **Buang** jika tidak lagi diperlukan. Setiap waktu mesti unik; hadnya **12 slot**. Tetingkap yang bertindih dikira sebagai satu tempoh TX aktif.
 
-```cpp
-constexpr int AUTO_START_MINUTES[] = {1439, 119, 239};
-```
-
-Checkbox tidak mengubah nilai jam tersebut; ia menentukan waktu yang aktif:
-
-| Pilihan | Tingkah laku apabila Auto ON |
-| --- | --- |
-| 23:59 sahaja | Satu sesi, 23:59–00:07 |
-| 01:59 dan 03:59 | Dua sesi; 23:59 dilangkau |
-| Ketiga-tiga waktu | Tiga sesi seperti versi terdahulu |
-| Semua kosong | Auto disimpan OFF; checkbox Auto dikosongkan dan dinyahaktifkan |
-
-Selepas memilih semula sekurang-kurangnya satu waktu, checkbox Auto boleh digunakan semula tetapi **kekal OFF sehingga pengguna menandakannya**. Jika waktu dipilih ketika berada dalam tetingkap Auto yang sedang berlangsung, pancaran menunggu permulaan minit penuh berikutnya. Waktu yang tidak dipilih tidak dipaparkan sebagai jadual seterusnya.
-
-Pemasangan pertama memilih ketiga-tiga waktu dan bermula dengan **Auto OFF**. Upgrade daripada `0.4.4` memilih ketiga-tiga waktu dan memulihkan status Auto lama. Boot berikutnya memulihkan pilihan waktu serta Auto yang tersimpan. Selepas sesi manual tamat, firmware kembali kepada tetapan Auto/Stopped yang sedang dipilih.
+Tandakan **Auto TX** dan tekan **Simpan konfigurasi**. Jika tiada slot aktif, Auto TX OFF walaupun permintaan mencuba menghidupkannya. Memilih semula slot tidak menukar Auto kepada ON dengan sendiri. Selepas Manual tamat, firmware kembali menggunakan tetapan Auto yang disimpan.
 
 Kejayaan penerimaan pada jam tidak membatalkan jadual berikutnya secara automatik kerana pemancar tidak menerima maklum balas daripada jam.
 
@@ -486,33 +438,21 @@ Kejayaan penerimaan pada jam tidak membatalkan jadual berikutnya secara automati
 | --- | --- |
 | Masa OLED dan Web UI | Malaysia, UTC+8 |
 | Jadual Auto | Malaysia, UTC+8 |
-| Data masa dalam bingkai JJY firmware v0.4.7 | Jepun, JST / UTC+9 |
+| Data masa dalam bingkai JJY firmware v0.4.8 | Jepun, JST / UTC+9 |
 
 Tetapan Home City dan penerimaan radio bergantung pada model jam. Semak manual jam sebelum menukar bandar. Jika jam ditetapkan ke Tokyo, data JST biasa akan menghasilkan masa Tokyo, iaitu satu jam mendahului Malaysia.
 
-Pengubahsuaian khas untuk menghantar masa Malaysia kepada jam yang ditetapkan ke Tokyo perlu dibuat pada pengekodan payload. Ia **bukan tetapan lalai** firmware v0.4.7 yang dirujuk dalam README ini.
+Pengubahsuaian khas untuk menghantar masa Malaysia kepada jam yang ditetapkan ke Tokyo perlu dibuat pada pengekodan payload. Ia **bukan tetapan lalai** firmware v0.4.8 yang dirujuk dalam README ini.
 
 ## Penggunaan Web UI
 
 1. Sambungkan telefon atau komputer ke rangkaian setempat yang sama dengan ESP32.
-2. Buka alamat IP yang dipaparkan pada OLED, contohnya `http://192.168.0.180`. Alamat sebenar bergantung pada router.
-3. Semak status Wi-Fi dan NTP.
-4. Pilih kawalan yang diperlukan:
+2. Cari IP daripada OLED, senarai peranti DHCP pada router, atau **Serial Monitor 115200 baud**: taip `s` dan lihat nilai `"ip"`. OLED tidak diperlukan untuk mengakses Web UI.
+3. Buka `http://<IP-ESP32>`. Semak Wi-Fi dan NTP pada tab **Status**.
+4. Di **Konfig**, gunakan **Manual TX**, **Stop TX + Auto OFF** atau **Sync NTP**. Perubahan checkbox dan waktu hanya berkuat kuasa selepas menekan **Simpan konfigurasi**. Jika simpan gagal, tetapan sebelumnya kekal; arahan Stop tetap membatalkan TX dalam RAM dan memberitahu jika Auto OFF gagal disimpan.
+5. Di **Log**, semak kejadian terbaru. Web UI hanya boleh dicapai semasa ESP32 berjaga.
 
-| Kawalan | Tindakan |
-| --- | --- |
-| Manual TX | Jadualkan pancaran 10 minit bermula pada minit penuh seterusnya |
-| Checkbox 23:59 / 01:59 / 03:59 | Pilih waktu yang dibenarkan berjalan; setiap perubahan disimpan automatik |
-| Auto ON | Aktifkan waktu yang ditanda; tidak boleh diaktifkan jika semua waktu kosong |
-| Auto OFF | Nyahaktifkan jadual auto; sesi manual aktif boleh diteruskan |
-| Stop TX | Batalkan sesi manual dan simpan Auto OFF |
-| Sync NTP | Minta masa baharu; TX menunggu masa yang sah |
-
-Web UI ini digunakan pada rangkaian setempat; elakkan mendedahkannya terus kepada internet.
-
-Pilihan waktu disimpan sebaik sahaja checkbox diubah. Semak **Saved setting: OK** sebelum memutuskan kuasa; jika `SAVE ERROR`, perubahan digunakan dalam RAM tetapi belum disahkan tersimpan untuk reboot.
-
-Untuk integrasi, `GET /api/status` menambah `slotMask`: bit 0 = 23:59, bit 1 = 01:59, bit 2 = 03:59. Contohnya `5` memilih 23:59 dan 03:59; `0` mengosongkan semua waktu. `POST /api/control` dengan `cmd=schedule&mask=0..7` menyimpan pilihan. Header `X-MB6-Token` dan semakan Host masih diperlukan. Nilai di luar julat atau format tidak sah ditolak tanpa mengubah tetapan. `cmd=auto_on` ditolak apabila mask kosong.
+Untuk integrasi: `GET /api/status` mengembalikan `slots` (setiap item mengandungi `minute` selepas tengah malam dan `enabled`), `slotLimit`, `sleepMinute` dan `wakeMinute`. `POST /api/control` dengan `cmd=config` menerima `auto`, `sleepOn`, `wakeOn` (0/1), `sleep` dan `wake` (HH:MM), serta `slots` seperti `123:59,001:59` (digit pertama ialah 1=aktif, 0=tidak aktif). Senarai kosong dihantar sebagai `slots=`. Token `X-MB6-Token` dan semakan Host masih diperlukan. `GET /api/log` memulangkan log dan status simpanan. Gunakan Web UI di rangkaian setempat.
 
 ## Arahan Serial
 
@@ -536,9 +476,10 @@ Untuk integrasi, `GET /api/status` menambah `slotMask`: bit 0 = 23:59, bit 1 = 0
 | `TX:IDLE` | Tiada bingkai sedang dipancarkan |
 | `TX:ERROR` | Terdapat masalah pengawalan output |
 | `Next` | Jadual mula auto seterusnya dalam waktu Malaysia |
-| `Auto sleep (04:10 MY)` / `shutdown` | Tarikh/waktu tidur seterusnya, atau status menunggu sesi Manual |
+| `Auto sleep` / `shutdown` | Waktu tidur seterusnya atau status menunggu TX tamat |
+| `Wakeup after sleep` | Sasaran pertama selepas waktu tidur seterusnya; dikira semula apabila benar-benar tidur |
 
-Firmware v0.4.7 meminta NTP setiap satu jam dan menggunakan had usia masa dua jam. Paparan status TX datang daripada keadaan firmware, bukan sensor RF atau pengukuran antena.
+Firmware v0.4.8 meminta NTP setiap satu jam dan menggunakan had usia masa dua jam. Paparan status TX datang daripada keadaan firmware, bukan sensor RF atau pengukuran antena.
 
 ## Ujian dengan jam
 
@@ -575,38 +516,29 @@ Rekod ini berdasarkan laporan pengguna. Model jam untuk ujian terkini, orientasi
 | Web UI tidak boleh dibuka | Semak IP semasa, rangkaian setempat dan pengasingan peranti pada guest Wi-Fi |
 | Transistor menjadi panas | Hentikan TX dan putuskan kuasa; ukur arus gelung dan semak reka bentuk pemacu |
 
-## Kuasa: Auto Deep Sleep 04:10 dan Auto Wakeup 23:40 MY
+## Kuasa: Auto Deep Sleep dan Auto Wakeup
 
-Kedua-dua fungsi mempunyai checkbox berasingan dalam Web UI. Waktu ialah **Malaysia UTC+8**. Auto Deep Sleep mesti ditanda untuk menjadualkan tidur; semua pilihan waktu sync kosong atau Auto TX OFF tidak mengubah pilihan kuasa ini.
+Kedua-dua waktu boleh diubah di **Konfig → Kuasa** (lalai 04:10 pagi / 23:40 malam MY). Checkbox berasingan daripada Auto TX. Tekan **Simpan konfigurasi**.
 
 | Auto Deep Sleep | Auto Wakeup | Hasil |
 | --- | --- | --- |
-| OFF | OFF | Kekal berjaga; tiada tidur atau timer bangun automatik |
-| OFF | ON | Kekal berjaga; pilihan wakeup menunggu sehingga deep sleep diaktifkan |
-| ON | OFF | Tidur pada 04:10 selepas Manual TX tamat; hidupkan semula melalui USB OFF/ON atau EN/reset |
-| ON | ON | Tidur pada 04:10 selepas Manual TX tamat; timer menjadualkan bangun pada 23:40 yang akan datang |
+| OFF | Mana-mana | Kekal berjaga |
+| ON | OFF | Tidur mengikut konfigurasi; bangun melalui OFF/ON USB atau EN/reset |
+| ON | ON | Tidur mengikut konfigurasi; RTC menjadualkan waktu bangun pertama selepas peranti tidur |
 
-**Auto Deep Sleep disimpan dalam NVS** dan dipulihkan selepas OFF/ON USB. **Auto Wakeup disimpan dalam RTC sahaja**: kekal semasa kitaran deep sleep/timer wake, tetapi kembali OFF selepas bekalan putus atau EN/reset/reboot biasa. Firmware memulihkan wakeup hanya jika sebab reset ialah deep sleep, sumber bangun ialah timer dan token RTC sah. Jika bekalan tiada pada 23:40, ESP32 tidak boleh menghidupkan dirinya sendiri.
+Auto Deep Sleep dan kedua-dua waktu disimpan dalam NVS. Tanda Auto Wakeup disimpan dalam RTC sahaja, kekal selepas bangun melalui timer dan kembali OFF selepas kuasa terputus, brownout, EN/reset atau reboot biasa. Tandakan semula selepas boot biasa jika mahu meneruskan kitaran automatik.
 
-Contoh operasi: tandakan kedua-duanya pada waktu malam, tidur 04:10, bangun sekitar 23:40, sambung Wi-Fi/NTP, kemudian jalankan slot 23:59 jika Auto TX ON dan slot itu ditanda. Kitaran ini berulang selagi kuasa kekal dibekalkan. Selepas power cut dan kuasa kembali, peranti boot biasa dengan Auto Wakeup OFF; tandakan semula jika mahu sambung kitaran automatik.
+Jadual tidur memerlukan NTP yang sah sekurang-kurangnya sekali semasa sesi boot; kehilangan Wi-Fi selepas jadual dipasang tidak membatalkannya. Jika masa tidur tiba ketika Manual atau tetingkap Auto aktif, firmware menunggu. Jika waktu bangun sudah berlalu ketika peranti akhirnya tidur, RTC akan menggunakan waktu bangun pada hari berikutnya. Waktu yang sama untuk tidur dan bangun juga bermakna bangun pada hari berikutnya; pilih waktu berbeza jika tidak mahu tidur hampir 24 jam.
 
-| Keadaan | Tindakan |
-| --- | --- |
-| Pemasangan baharu / upgrade daripada 0.4.6 | Auto Deep Sleep OFF dan Auto Wakeup OFF; perlukan pilihan pengguna |
-| 04:10 tiba ketika Auto Deep Sleep ON | Tidur jika tiada Manual TX aktif; jika aktif, tunggu sehingga tamat |
-| Auto Deep Sleep dimatikan ketika tidur masih pending kerana Manual | Batalkan pending sleep, kekal berjaga |
-| Auto Deep Sleep diaktifkan pada/selepas 04:10 | Jadualkan tidur pada 04:10 hari berikutnya |
-| Belum mendapat NTP sah sejak boot | Tunggu NTP sebelum menetapkan jadual tidur |
-| Wi-Fi/NTP hilang selepas jadual tidur ditetapkan | Pemasa monotonik meneruskan tidur; wake target dikira daripada jam sistem yang sudah ditetapkan |
-| Manual berlanjutan sehingga selepas 23:40 | Tidur selepas Manual tamat; sasaran wake ialah 23:40 hari berikutnya |
-| Timer bangun | Boot semula, pulihkan tetapan, sambung Wi-Fi/NTP; Auto TX ikut pilihan/slot yang tersimpan |
-| Ralat persediaan tidur/timer | Kekal berjaga dengan TX disekat dan status ralat; tidak tidur dengan timer yang gagal diaktifkan |
+Timer RTC menggunakan kiraan tempoh, tidak memerlukan Wi-Fi semasa tidur, dan boleh sedikit tersasar. Kekalkan bekalan USB. Selepas bangun, ESP32 menyambung semula Wi-Fi/NTP sebelum TX. Deep sleep tidak memutuskan kuasa kepada MT3608; GPIO25 dipegang LOW semasa tidur.
 
-**Web UI tidak boleh dicapai semasa deep sleep.** Untuk menukar pilihan ketika itu, hidupkan semula melalui EN/reset atau OFF/ON USB; tindakan tersebut juga menetapkan Auto Wakeup kembali OFF. Timer RTC berasaskan tempoh, bukan alarm kalendar: firmware mengira mikro saat sehingga 23:40 MY seterusnya. Ketepatan sebenar bergantung pada jam RTC dan boleh tersasar; selepas bangun, NTP digunakan semula. Ia bukan jaminan bangun tepat pada saat 23:40:00.
+## Log dan pemulihan kuasa
 
-**Deep sleep tidak memutuskan bekalan USB.** MT3608 dan LED kuasa papan masih boleh menerima kuasa. GPIO25 dipegang LOW melalui RTC hold supaya TC4420 tidak memacu MOSFET ketika tidur. Firmware tiada perkakasan pemutus bekalan 12 V.
+Tab **Log** memaparkan sehingga **30 rekod terbaru** dan menggantikan rekod paling lama secara automatik. Log meliputi sambungan/putus Wi-Fi, percubaan NTP SIRIM dan Cloudflare, sync/timeout, persediaan tidur, sebab bangun/boot dan ralat firmware yang dikesan. Rekod ditulis ke flash ketika TX tidak aktif atau sebelum tidur; rekod yang sudah ditulis kekal selepas OFF/ON. Rekod terbaru yang masih menunggu simpanan boleh hilang jika bekalan putus tiba-tiba.
 
-## Pengujian v0.4.7
+Log `POWER_ON` ialah bukti boot biasa selepas kuasa tersedia, termasuk pemasangan pertama. Ia tidak boleh memberitahu bila atau kenapa bekalan sebelumnya terputus. `BROWNOUT` atau sebab watchdog direkod jika dilaporkan oleh ESP32. Kejadian sebelum jam sah dipaparkan dengan masa `--`. **Previous sleep (RTC)** pada tab Status berbeza daripada Log dalam flash; jejak RTC tidak kekal selepas putus kuasa/reset biasa.
+
+## Pengujian v0.4.8
 
 Jalankan ujian host dengan Python 3, `g++` dan Node.js:
 
@@ -614,13 +546,9 @@ Jalankan ujian host dengan Python 3, `g++` dan Node.js:
 python3 tests/check_schedule.py
 ```
 
-Ujian menjalankan fungsi sebenar daripada firmware dan JavaScript sebenar daripada Web UI. Liputan merangkumi **8 kombinasi pilihan × 1,440 minit**, tetingkap 23:59 melintasi tengah malam, jadual seterusnya, pengecualian Manual, pemulihan selepas reboot, migrasi Auto lama, semua waktu kosong, memilih semula waktu, Stop, input API tidak sah, kegagalan menyimpan, timeout pembisuan TX, status polling semasa perubahan dan pemulihan sambungan Web UI. Tambahan v0.4.7 menguji default OFF, simpanan sleep selepas reboot/kegagalan NVS, token RTC hanya bagi timer wake, reset/power-on OFF, pembatalan pending sleep, penangguhan Manual, 1,440 waktu bangun, sempadan mikro saat, urutan GPIO LOW/RTC hold serta kegagalan mute/RTC/timer. JavaScript sebenar turut diuji untuk kedua-dua checkbox, POST, status simpanan dan polling lama.
+Ujian menggunakan logik/handler firmware sebenar dengan perkakasan simulasi, dan JavaScript sebenar daripada Web UI. Merangkumi migrasi jadual, TX merentas tengah malam, waktu tidur/bangun tersuai, penangguhan tidur sewaktu TX, kegagalan simpan/timer, log 30 rekod selepas simulasi reboot, serta interaksi tab dan penyuntingan. Compile penuh untuk Arduino ESP32 dan ujian v0.4.8 pada board belum disahkan.
 
-**Rekod compile v0.4.5 (bukan keputusan compile v0.4.7): compile penuh lulus** menggunakan Arduino CLI, board `esp32:esp32:esp32` (ESP32 Dev Module), core **esp32 3.3.12**, Adafruit SH110X **2.1.15**, Adafruit GFX **1.13.0** dan Adafruit BusIO **1.17.4**, dengan `--warnings all`. Saiz sketch **1,018,621 bait (77%)**; pemboleh ubah global **49,836 bait (15%)** untuk konfigurasi build tersebut.
-
-**Compile penuh v0.4.7 lulus** menggunakan Arduino CLI, board `esp32:esp32:esp32` (ESP32 Dev Module), core **esp32 3.3.12**, Adafruit SH110X **2.1.15**, Adafruit GFX **1.13.0** dan Adafruit BusIO **1.17.4**, dengan `--warnings all`. Sketch **1,022,193 bait (77%)**, global RAM **49,836 bait (15%)**; tiada amaran dilaporkan bagi build ini.
-
-Ujian pada board ESP32, pemutusan bekalan sebenar, ketepatan bangun selepas tidur panjang, ukuran frekuensi/duty dan penerimaan jam belum dilakukan untuk versi ini.
+Untuk ujian board berjadual dalam tempoh pendek tanpa butang diagnostik, gunakan **Stop TX + Auto OFF**, pilih waktu tidur beberapa minit ke hadapan serta waktu bangun dua minit selepas itu, tandakan kedua-dua pilihan kuasa, dan simpan. Biarkan USB tersambung. Selepas bangun, semak `wake=TIMER` di Status dan jejak tidur/bangun di Log. Pulihkan jadual sebenar selepas selesai.
 
 ## Skop dan pembangunan seterusnya
 
@@ -633,7 +561,7 @@ Perkara yang boleh dibangunkan seterusnya:
 - Pengukuran arus gelung dan voltan Collector, serta pengesahan perlindungan lonjakan.
 - Pengesahan tala LC pada 60 kHz dalam pemasangan sebenar, termasuk toleransi kapasitor dan kesan ferrit.
 - Log sesi pancaran dan catatan kejayaan jam yang dimasukkan oleh pengguna.
-- Pengesahan deep sleep 04:10 pada perkakasan sebenar, termasuk GPIO25 LOW, OLED padam dan OFF/ON USB.
+- Pengesahan jadual tidur/bangun tersuai pada perkakasan sebenar, termasuk GPIO25 LOW, OLED padam dan OFF/ON USB.
 - Modem sleep semasa berjaga belum diaktifkan.
 - Catatan konsistensi auto sync, konfigurasi akhir antena, dan pemasangan casing dengan sambungan yang kemas.
 
