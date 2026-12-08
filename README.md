@@ -12,22 +12,29 @@ MB6 TimeSync mendapatkan masa melalui Wi-Fi dan NTP, kemudian menjana isyarat ma
 
 Nama repositori: [`amundead/mb6-timesync-jjy`](https://github.com/amundead/mb6-timesync-jjy).
 
-## Firmware v0.4.8 — 18 November 2026
+## Firmware v0.4.9 — L9110S dua fasa
 
-Branch [`0.4.8`](https://github.com/amundead/mb6-timesync-jjy/tree/0.4.8) dibina daripada [commit `0.4.7-wakeup-test`](https://github.com/amundead/mb6-timesync-jjy/commit/77d106dfd10fc5b32fbb23f6af54126f3b1afa29). Pengguna melaporkan ujian bangun 60 saat kelihatan berjaya pada versi diagnostik. PWM **60 kHz, 1-bit, duty 1 = 50%, idle 0, GPIO25** dan diagnostik sebab bangun dikekalkan. Butang ujian tidur 60 saat dikeluarkan.
+Branch [`0.4.9`](https://github.com/amundead/mb6-timesync-jjy/tree/0.4.9) berasaskan [`0.4.8`](https://github.com/amundead/mb6-timesync-jjy/tree/0.4.8). GPIO25 dan GPIO26 menggunakan **satu timer MCPWM**: duty 50% setiap pin semasa pembawa aktif, dengan fasa bertentangan. Frekuensi nominal **60.06 kHz** (40 MHz ÷ 666). Di antara denyutan JJY, selepas Stop, dan ketika deep sleep, **kedua-dua output LOW**. Format bingkai JJY, tempoh Auto/Manual, jadual, tab Status/Konfig/Log dan penyimpanan tetapan `0.4.8` dikekalkan.
 
-| Tab | Kandungan |
+### Sambungan L9110S
+
+| ESP32 / komponen | Terminal L9110S |
 | --- | --- |
-| **Status** | Masa Malaysia, Wi-Fi dan NTP, mod/TX, slot dan jadual kuasa seterusnya, bingkai/abort dan sebab boot atau bangun |
-| **Konfig** | Manual, Stop TX, Sync NTP, sehingga 12 waktu TX harian, serta waktu dan checkbox Auto Deep Sleep / Auto Wakeup |
-| **Log** | 30 rekod terkini: sambungan Wi-Fi, percubaan/sumber NTP, reset/brownout, tidur/bangun, serta ralat firmware yang dikesan |
+| GPIO25 (D25) | A-IA / A-1A |
+| GPIO26 (D26) | A-IB / A-1B |
+| Bekalan USB 5 V | VCC |
+| GND ESP32 | GND |
+| Gelung **0.16 mH** dan kapasitor **45 nF** selari | Kedua-dua hujung gabungan merentasi dua terminal **Motor A** |
 
-Waktu dalam Konfig menggunakan format **HH:MM 24 jam, waktu Malaysia**. Klik **Simpan konfigurasi** selepas membuat perubahan. Slot lama 23:59 / 01:59 / 03:59, pilihan Auto TX dan Auto Deep Sleep dimuatkan daripada tetapan versi lama jika belum ada konfigurasi v0.4.8. Waktu tidur/bangun asal kekal sebagai nilai lalai (04:10 / 23:40).
+**Cabut USB dan buang jumper lama A-IB → GND sebelum menyambung D26.** Jangan sambung terminal Motor A ke GND atau ke rail 5 V. Jangan masukkan 12 V daripada MT3608 ke setup ini. Semak kedua-dua input modul serasi dengan logik ESP32 dan tidak ditarik ke 5 V sebelum menyambung GPIO terus; jika ada *pull-up* 5 V gunakan penimbal aras logik. Pastikan kedua-dua input LOW semasa ESP32 masih reset; modul tanpa pull-up boleh gunakan pull-down luaran pada setiap input supaya tidak terapung. B-IA dan B-IB boleh diikat ke GND jika saluran B tidak digunakan.
 
-### Rekod versi diagnostik
+Uji tanpa gelung terlebih dahulu. Semak bahawa D25/D26 bertukar secara berlawan semasa **Manual TX** dan kedua-duanya LOW ketika idle/Stop. Uji dengan gelung selepas itu dan awasi pemanasan L9110S, kestabilan 5 V dan reset ESP32. Mod dua fasa boleh menaikkan arus pada gelung yang tiada resistor siri; jarak sync dan suhu operasi perlu disahkan pada pemasangan sebenar.
 
-- **v0.4.7-wakeup-test**: membetulkan tarikh preview wakeup supaya merujuk waktu tidur seterusnya, menambah sebab reset dan jejak RTC, dan menyediakan ujian 60 saat.
-- **v0.4.7-pwm-test**: memulihkan tetapan PWM 1-bit daripada v0.4.5; dalam ujian pengguna ia dilaporkan lebih stabil dan jangkauannya lebih jauh daripada profil v0.4.7.
+### Rekod v0.4.8
+
+- Web UI dibahagi kepada Status, Konfig dan Log. Sehingga 12 slot TX harian serta waktu tidur/bangun boleh diubah; log menyimpan 30 rekod terkini.
+- Menggunakan LEDC satu output pada GPIO25. Jika kembali ke firmware itu untuk L9110S, tanggalkan D26 daripada A-IB dan sambung **A-IB → GND** sebelum hidupkan.
+- Versi diagnostik sebelumnya menambah rekod sebab bangun, betulkan tarikh preview wakeup dan menyediakan ujian 60 saat, yang dikeluarkan daripada v0.4.8.
 
 ## Versi induk — v0.4.7, 2 November 2026
 
@@ -84,20 +91,20 @@ Konfigurasi perkakasan terdahulu menggunakan **USB 5 V → MT3608 sekitar 12 V �
 
 | Perkara | Status |
 | --- | --- |
-| Fail firmware | [`sketch_sep23a2.ino`](./sketch_sep23a2.ino), **v0.4.8**; kekalkan `mb6_config.h` dan `mb6_log.h` dalam folder sketch yang sama |
+| Fail firmware | [`sketch_sep23a2.ino`](./sketch_sep23a2.ino), **v0.4.9**; kekalkan `mb6_carrier.h`, `mb6_config.h` dan `mb6_log.h` dalam folder sketch yang sama |
 | NTP utama | **SIRIM:** `ntp1.sirim.my` |
 | NTP backup | **Cloudflare:** `time.cloudflare.com` |
 | Fallback | Jika SIRIM tiada respons selepas **30 saat**, cuba Cloudflare selama 30 saat. Jika kedua-duanya gagal, tunggu **120 saat** sebelum mencuba semula dari SIRIM. |
 | Paparan NTP | Msg/Web UI, OLED dan Serial menunjukkan pelayan yang sedang dicuba serta sumber sync terakhir |
 | Tempoh dan jadual | Auto **8 minit**, Manual **10 minit**; sehingga 12 waktu HH:MM boleh disunting dalam Konfig |
 | Wi-Fi / sleep | Wi-Fi aktif ketika berjaga. Waktu tidur/bangun boleh diubah. Auto Deep Sleep menunggu TX tamat; tanda Auto Wakeup kembali OFF selepas bekalan putus/reset biasa. |
-| Pengesahan | Ujian host jadual, sleep/wake, log dan Web UI lulus. Compile Arduino ESP32 dan ujian perkakasan v0.4.8 belum disahkan. |
+| Pengesahan | Ujian host MCPWM (simulasi), jadual, sleep/wake, log dan Web UI lulus. Compile Arduino ESP32 dan ujian perkakasan v0.4.9 belum disahkan. |
 
 Firmware repo menggunakan **SIRIM sebagai pelayan utama** dan **Cloudflare sebagai backup**. MY Pool telah dikeluarkan daripada konfigurasi. Ia menggunakan **NTP/SNTP biasa, bukan NTS**. SSID dan kata laluan dalam versi GitHub ialah placeholder yang perlu diisi sebelum upload.
 
 ## Ciri utama
 
-- Pembawa nominal **60 kHz** melalui GPIO25.
+- Pembawa sekitar **60.06 kHz** melalui GPIO25 dan GPIO26 berlawan fasa semasa TX.
 - Masa NTP melalui Wi-Fi, dengan **SIRIM utama / Cloudflare backup** dan paparan sumber NTP.
 - OLED I2C **1.3 inci, 128 × 64**, menggunakan pemacu SH1106 dan pustaka Adafruit SH110X.
 - Paparan masa Malaysia, status Wi-Fi/NTP, mod operasi, status TX, alamat IP dan jadual seterusnya.
@@ -113,7 +120,7 @@ Firmware repo menggunakan **SIRIM sebagai pelayan utama** dan **Cloudflare sebag
 
 > `NTP:OK` bermaksud ESP32 menerima masa rangkaian. `TX:FRAME` bermaksud firmware sedang menjana bingkai pancaran. Kedua-duanya bukan pengesahan bahawa jam berjaya sync; semak keputusan penerimaan pada jam sendiri.
 
-## Perkakasan semasa — TC4420 + IRFZ44N
+## Rujukan perkakasan terdahulu — TC4420 + IRFZ44N
 
 | Bahagian | Sambungan / nilai |
 | --- | --- |
@@ -131,7 +138,7 @@ TC4420 tidak menyongsangkan input: GPIO25 LOW sepatutnya mematikan MOSFET. Pertu
 
 ## Perkakasan lama — 2N2222
 
-**Bahagian perkakasan dan langkah pemasangan di bawah ialah rekod konfigurasi 2N2222 terdahulu, sehingga tajuk “Perisian dan pemasangan”. Untuk TC4420 + IRFZ44N, gunakan jadual perkakasan semasa di atas.**
+**Bahagian perkakasan dan langkah pemasangan di bawah ialah rekod konfigurasi 2N2222 terdahulu, sehingga tajuk “Perisian dan pemasangan”. Untuk v0.4.9, ikut jadual L9110S di bahagian atas.**
 
 | Bil | Komponen | Spesifikasi / Kod | Fungsi & Titik Sambungan pada Papan Ekspansi |
 | --- | --- | --- | --- |
@@ -381,14 +388,14 @@ Tetapkan dua terminal antena sebagai **T1 = VOUT+ MT3608 sekitar 12 V** dan **T2
 
 Gunakan Arduino IDE dengan:
 
-- Pakej **esp32 by Espressif Systems**, siri **3.x** untuk firmware **v0.4.8** dalam repo.
+- Pakej **esp32 by Espressif Systems**, siri **3.x** untuk firmware **v0.4.9** dalam repo.
 - **Adafruit GFX Library**.
 - **Adafruit SH110X**.
 - **Adafruit BusIO**, jika diminta sebagai dependency.
 
-`WiFi`, `WebServer`, `Wire` dan `Preferences` disediakan bersama pakej ESP32. Firmware ini menggunakan API LEDC siri 3.x; pakej ESP32 2.x tidak sesuai untuk kod tersebut.
+`WiFi`, `WebServer`, `Wire` dan `Preferences` disediakan bersama pakej ESP32. Firmware ini menggunakan API MCPWM ESP-IDF yang dibundel dengan Arduino ESP32 3.x.
 
-1. Letakkan `sketch_sep23a2.ino`, `mb6_config.h` dan `mb6_log.h` dalam folder `sketch_sep23a2`. Buka fail `.ino` dalam Arduino IDE.
+1. Letakkan `sketch_sep23a2.ino`, `mb6_carrier.h`, `mb6_config.h` dan `mb6_log.h` dalam folder `sketch_sep23a2`. Buka fail `.ino` dalam Arduino IDE.
 2. Pilih board ESP32 klasik yang sepadan, contohnya **ESP32 Dev Module**, serta port USB yang betul.
 3. Masukkan SSID dan kata laluan Wi-Fi menggunakan nilai sendiri:
 
@@ -397,18 +404,7 @@ Gunakan Arduino IDE dengan:
    constexpr char WIFI_PASSWORD[] = "KATA_LALUAN_WIFI";
    ```
 
-4. Semak pin dan tetapan masa:
-
-   ```cpp
-   constexpr uint8_t TX_PIN = 25;
-   constexpr uint8_t PIN_SDA = 21, PIN_SCL = 22;
-   constexpr uint32_t CARRIER_HZ = 60000;
-   // ledcAttachChannel(TX_PIN, CARRIER_HZ, 1, 0);
-   // ledcWrite(TX_PIN, out.gate ? 1 : 0);
-   // mb6::AUTO_MINUTES = 8 (mb6_config.h)
-   constexpr int MANUAL_TX_MINUTES = 10;
-   ```
-
+4. Sambungan pemancar: **D25 → A-IA**, **D26 → A-IB**. Sambungan OLED kekal SDA21 / SCL22. Tempoh Auto **8 minit** dan Manual **10 minit**.
 5. Upload firmware melalui port USB pada **ESP32**. Port USB expansion board digunakan untuk kuasa dan tidak semestinya membawa data untuk flashing.
 6. Buka Serial Monitor pada **115200 baud**.
 7. Tunggu sambungan Wi-Fi dan NTP sebelum memulakan pancaran.
@@ -438,11 +434,11 @@ Kejayaan penerimaan pada jam tidak membatalkan jadual berikutnya secara automati
 | --- | --- |
 | Masa OLED dan Web UI | Malaysia, UTC+8 |
 | Jadual Auto | Malaysia, UTC+8 |
-| Data masa dalam bingkai JJY firmware v0.4.8 | Jepun, JST / UTC+9 |
+| Data masa dalam bingkai JJY firmware v0.4.9 | Jepun, JST / UTC+9 |
 
 Tetapan Home City dan penerimaan radio bergantung pada model jam. Semak manual jam sebelum menukar bandar. Jika jam ditetapkan ke Tokyo, data JST biasa akan menghasilkan masa Tokyo, iaitu satu jam mendahului Malaysia.
 
-Pengubahsuaian khas untuk menghantar masa Malaysia kepada jam yang ditetapkan ke Tokyo perlu dibuat pada pengekodan payload. Ia **bukan tetapan lalai** firmware v0.4.8 yang dirujuk dalam README ini.
+Pengubahsuaian khas untuk menghantar masa Malaysia kepada jam yang ditetapkan ke Tokyo perlu dibuat pada pengekodan payload. Ia **bukan tetapan lalai** firmware v0.4.9 yang dirujuk dalam README ini.
 
 ## Penggunaan Web UI
 
@@ -479,7 +475,7 @@ Untuk integrasi: `GET /api/status` mengembalikan `slots` (setiap item mengandung
 | `Auto sleep` / `shutdown` | Waktu tidur seterusnya atau status menunggu TX tamat |
 | `Wakeup after sleep` | Sasaran pertama selepas waktu tidur seterusnya; dikira semula apabila benar-benar tidur |
 
-Firmware v0.4.8 meminta NTP setiap satu jam dan menggunakan had usia masa dua jam. Paparan status TX datang daripada keadaan firmware, bukan sensor RF atau pengukuran antena.
+Firmware v0.4.9 meminta NTP setiap satu jam dan menggunakan had usia masa dua jam. Paparan status TX datang daripada keadaan firmware, bukan sensor RF atau pengukuran antena.
 
 ## Ujian dengan jam
 
@@ -512,7 +508,7 @@ Rekod ini berdasarkan laporan pengguna. Model jam untuk ujian terkini, orientasi
 | NTP menunggu / stale | Semak internet, DNS dan UDP port 123; pastikan pelayan yang disemak sepadan dengan versi firmware yang dimuat naik |
 | Manual TX ditolak | Semak masa NTP serta status perkakasan/output |
 | TX IDLE ketika Auto ON | Semak waktu Malaysia dan tetingkap jadual; Auto ON tidak bermaksud TX berterusan |
-| Jam menerima lemah atau gagal | Dekatkan jam, ubah orientasi dan semak sambungan gelung, tala LC, output MT3608 serta pinout transistor |
+| Jam menerima lemah atau gagal | Dekatkan jam, ubah orientasi dan semak sambungan gelung, tala LC, bekalan 5 V dan sambungan L9110S |
 | Web UI tidak boleh dibuka | Semak IP semasa, rangkaian setempat dan pengasingan peranti pada guest Wi-Fi |
 | Transistor menjadi panas | Hentikan TX dan putuskan kuasa; ukur arus gelung dan semak reka bentuk pemacu |
 
@@ -530,7 +526,7 @@ Auto Deep Sleep dan kedua-dua waktu disimpan dalam NVS. Tanda Auto Wakeup disimp
 
 Jadual tidur memerlukan NTP yang sah sekurang-kurangnya sekali semasa sesi boot; kehilangan Wi-Fi selepas jadual dipasang tidak membatalkannya. Jika masa tidur tiba ketika Manual atau tetingkap Auto aktif, firmware menunggu. Jika waktu bangun sudah berlalu ketika peranti akhirnya tidur, RTC akan menggunakan waktu bangun pada hari berikutnya. Waktu yang sama untuk tidur dan bangun juga bermakna bangun pada hari berikutnya; pilih waktu berbeza jika tidak mahu tidur hampir 24 jam.
 
-Timer RTC menggunakan kiraan tempoh, tidak memerlukan Wi-Fi semasa tidur, dan boleh sedikit tersasar. Kekalkan bekalan USB. Selepas bangun, ESP32 menyambung semula Wi-Fi/NTP sebelum TX. Deep sleep tidak memutuskan kuasa kepada MT3608; GPIO25 dipegang LOW semasa tidur.
+Timer RTC menggunakan kiraan tempoh, tidak memerlukan Wi-Fi semasa tidur, dan boleh sedikit tersasar. Kekalkan bekalan USB. Selepas bangun, ESP32 menyambung semula Wi-Fi/NTP sebelum TX. Deep sleep tidak memutuskan kuasa kepada L9110S; GPIO25 dan GPIO26 dipegang LOW semasa tidur.
 
 ## Log dan pemulihan kuasa
 
@@ -538,7 +534,7 @@ Tab **Log** memaparkan sehingga **30 rekod terbaru** dan menggantikan rekod pali
 
 Log `POWER_ON` ialah bukti boot biasa selepas kuasa tersedia, termasuk pemasangan pertama. Ia tidak boleh memberitahu bila atau kenapa bekalan sebelumnya terputus. `BROWNOUT` atau sebab watchdog direkod jika dilaporkan oleh ESP32. Kejadian sebelum jam sah dipaparkan dengan masa `--`. **Previous sleep (RTC)** pada tab Status berbeza daripada Log dalam flash; jejak RTC tidak kekal selepas putus kuasa/reset biasa.
 
-## Pengujian v0.4.8
+## Pengujian v0.4.9
 
 Jalankan ujian host dengan Python 3, `g++` dan Node.js:
 
@@ -546,7 +542,7 @@ Jalankan ujian host dengan Python 3, `g++` dan Node.js:
 python3 tests/check_schedule.py
 ```
 
-Ujian menggunakan logik/handler firmware sebenar dengan perkakasan simulasi, dan JavaScript sebenar daripada Web UI. Merangkumi migrasi jadual, TX merentas tengah malam, waktu tidur/bangun tersuai, penangguhan tidur sewaktu TX, kegagalan simpan/timer, log 30 rekod selepas simulasi reboot, serta interaksi tab dan penyuntingan. Compile penuh untuk Arduino ESP32 dan ujian v0.4.8 pada board belum disahkan.
+Ujian menggunakan logik/handler firmware sebenar dengan perkakasan simulasi, dan JavaScript sebenar daripada Web UI. Merangkumi migrasi jadual, TX merentas tengah malam, waktu tidur/bangun tersuai, penangguhan tidur sewaktu TX, kegagalan simpan/timer, log 30 rekod selepas simulasi reboot, serta interaksi tab dan penyuntingan. Ujian pembawa mengesahkan satu timer, dua separuh kitaran bertentangan, kedua-dua pin LOW selepas mute dan apabila satu output gagal, serta hold kedua-dua GPIO sebelum tidur. Compile penuh Arduino ESP32, bentuk gelombang pada board dan jarak sync v0.4.9 belum disahkan.
 
 Untuk ujian board berjadual dalam tempoh pendek tanpa butang diagnostik, gunakan **Stop TX + Auto OFF**, pilih waktu tidur beberapa minit ke hadapan serta waktu bangun dua minit selepas itu, tandakan kedua-dua pilihan kuasa, dan simpan. Biarkan USB tersambung. Selepas bangun, semak `wake=TIMER` di Status dan jejak tidur/bangun di Log. Pulihkan jadual sebenar selepas selesai.
 
@@ -561,7 +557,7 @@ Perkara yang boleh dibangunkan seterusnya:
 - Pengukuran arus gelung dan voltan Collector, serta pengesahan perlindungan lonjakan.
 - Pengesahan tala LC pada 60 kHz dalam pemasangan sebenar, termasuk toleransi kapasitor dan kesan ferrit.
 - Log sesi pancaran dan catatan kejayaan jam yang dimasukkan oleh pengguna.
-- Pengesahan jadual tidur/bangun tersuai pada perkakasan sebenar, termasuk GPIO25 LOW, OLED padam dan OFF/ON USB.
+- Pengesahan jadual tidur/bangun tersuai pada perkakasan sebenar, termasuk GPIO25/GPIO26 LOW, OLED padam dan OFF/ON USB.
 - Modem sleep semasa berjaga belum diaktifkan.
 - Catatan konsistensi auto sync, konfigurasi akhir antena, dan pemasangan casing dengan sambungan yang kemas.
 
@@ -572,7 +568,7 @@ Perkara yang boleh dibangunkan seterusnya:
 - [GPIO dan RTC hold — Espressif](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/gpio.html)
 
 - [ESP32 datasheet — Espressif](https://www.espressif.com/sites/default/files/documentation/esp32_datasheet_en.pdf)
-- [Arduino ESP32 LEDC API](https://docs.espressif.com/projects/arduino-esp32/en/latest/api/ledc.html)
+- [ESP32 MCPWM — Espressif](https://docs.espressif.com/projects/esp-idf/en/release-v5.4/esp32/api-reference/peripherals/mcpwm.html)
 - [TC4420/TC4429 datasheet — Microchip](https://ww1.microchip.com/downloads/en/DeviceDoc/21419D.pdf)
 - [IRFZ44N datasheet — Infineon](https://www.infineon.com/assets/row/public/documents/24/49/infineon-irfz44n-datasheet-en.pdf)
 - [Arduino ESP32: perubahan API 2.x ke 3.x](https://docs.espressif.com/projects/arduino-esp32/en/latest/migration_guides/2.x_to_3.0.html)

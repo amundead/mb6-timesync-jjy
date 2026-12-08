@@ -45,22 +45,22 @@ mb6::power::Policy shutdownPolicy;
 void *envelopeTimer=reinterpret_cast<void *>(1);
 std::string events;
 uint64_t timerDelay=0;
-bool timerArmed=false,failWake=false,failRtc=false,failStop=false;
+bool timerArmed=false,failWake=false,failStop=false;
+int failRtcPin=0;
 int slept=0;
-constexpr int TX_PIN=25,ESP_OK=0,ESP_ERR_INVALID_ARG=1,ESP_SLEEP_WAKEUP_ALL=99;
+constexpr int ESP_OK=0,ESP_ERR_INVALID_ARG=1,ESP_SLEEP_WAKEUP_ALL=99;
 constexpr int RTC_GPIO_MODE_OUTPUT_ONLY=1,WIFI_OFF=0,SH110X_DISPLAYOFF=0;
 using gpio_num_t=int;
 using esp_err_t=int;
 int esp_timer_stop(void*){events+="stop;";return failStop?1:0;}
-void ledcWrite(int,int d){assert(d==0);events+="duty0;";}
-void ledcDetach(int){events+="detach;";}
-constexpr int OUTPUT=1,LOW=0;
-void pinMode(int,int){}
-void digitalWrite(int,int v){assert(v==LOW);events+="low;";}
-int rtc_gpio_init(int){return failRtc?1:0;}
+namespace mb6 {
+constexpr int TX_PINS[]={25,26};
+struct Carrier {static void disconnectLow(){events+="gpio25-low;gpio26-low;";}};
+}
+int rtc_gpio_init(int pin){return pin==failRtcPin?1:0;}
 int rtc_gpio_set_level(int,int v){assert(v==0);return 0;}
 int rtc_gpio_set_direction(int,int){return 0;}
-int rtc_gpio_hold_en(int){events+="hold;";return 0;}
+int rtc_gpio_hold_en(int pin){events+="hold"+std::to_string(pin)+";";return 0;}
 int esp_sleep_disable_wakeup_source(int){events+="clearWake;";timerArmed=false;return 0;}
 int esp_sleep_enable_timer_wakeup(uint64_t us){events+="timer;";timerDelay=us;timerArmed=!failWake;return failWake?1:0;}
 void esp_deep_sleep_start(){events+="sleep;";++slept;}
@@ -146,18 +146,19 @@ int main(){
  clockUs=(day+250*60)*US;serviceScheduledSleep();assert(!slept && shutdownPolicy.pending());
  clockUs=(day+256*60)*US;serviceScheduledSleep();
  assert(slept==1 && timerArmed && timerDelay==uint64_t((692-256)*60)*US && sleepTraceKind==1);
- assert(events.find("hold;")<events.find("timer;") && events.find("timer;")<events.find("wifiOff;"));
+ assert(events.find("gpio26-low;")<events.find("hold25;") && events.find("hold25;")<events.find("hold26;"));
+ assert(events.find("hold26;")<events.find("timer;") && events.find("timer;")<events.find("wifiOff;"));
  assert(logPrefs.writes>0);
 
  auto prepare=[&](bool wake){
    shared={};shared.wakeEnabled=wake;shared.cfg.wake=692;
    slept=0;shutdownFault=false;hardwareOk=true;timerArmed=true;events.clear();
-   failRtc=failStop=failWake=false;clockUs=(day+250*60)*US;
+   failRtcPin=0;failStop=failWake=false;clockUs=(day+250*60)*US;
  };
  prepare(false);enterScheduledSleep();assert(slept==1 && !timerArmed && sleepTraceKind==3 && !savedWakeToken);
  prepare(true);failWake=true;enterScheduledSleep();assert(!slept && shutdownFault && events.find("wifiOff;")==std::string::npos);
- prepare(true);failRtc=true;enterScheduledSleep();assert(!slept && shutdownFault && events.find("timer;")==std::string::npos);
- prepare(true);failStop=true;enterScheduledSleep();assert(!slept && shutdownFault && events.find("hold;")==std::string::npos);
+ prepare(true);failRtcPin=26;enterScheduledSleep();assert(!slept && shutdownFault && events.find("timer;")==std::string::npos);
+ prepare(true);failStop=true;enterScheduledSleep();assert(!slept && shutdownFault && events.find("hold25;")==std::string::npos);
  recordEvent("Ralat","quote \"test\" and slash \\ and newline\n");
  while(flushLog()){}
  deviceLog=mb6::Log();openLog();
@@ -168,9 +169,10 @@ int main(){
 with tempfile.TemporaryDirectory(prefix="mb6-048-") as tmp:
     def build(input_file,name):
         out=Path(tmp)/name
-        subprocess.run(["g++","-std=c++17","-Wall","-Wextra","-Werror","-I",str(root),str(input_file),"-o",str(out)],check=True)
+        subprocess.run(["g++","-std=c++17","-Wall","-Wextra","-Werror","-I",str(root),"-I",str(root/"tests"/"mocks"),str(input_file),"-o",str(out)],check=True)
         return out
     subprocess.run([build(root/"tests"/"check_logic.cpp","logic")],check=True)
+    subprocess.run([build(root/"tests"/"check_carrier.cpp","carrier")],check=True)
     source=Path(tmp)/"integration.cpp"
     source.write_text(shim+logic+hardware+log_io+handlers+json_output+cases)
     result=subprocess.check_output([build(source,"integration")],text=True)

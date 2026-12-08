@@ -1,21 +1,16 @@
-/* MB6 TimeSync v0.4.8 - original ESP32-WROOM, Arduino ESP32 3.x.
- * USB 5V powers ESP32/expansion board and MT3608 input.
- * GPIO25 (3.3V) -> 1k resistor -> TC4420 INPUT; INPUT -> 10k -> GND.
- * Same GPIO25 junction -> 220 ohm resistor -> LED anode; cathode -> GND.
- * TC4420 VDD -> 12V, GND -> common GND, both OUTPUT pins -> IRFZ44N Gate.
- * IRFZ44N Source -> common GND; Drain -> LC node T2.
- * MT3608 VOUT+ (~12V) -> LC node T1. Coil (~0.47mH) and capacitors
- * 153 (15nF), 101 (100pF), 221 (220pF) in parallel between T1 and T2.
- * TC4420 bypass: 333 (33nF) + 105 (1uF), in parallel across VDD/GND.
- * 60 kHz LEDC, 1-bit, duty 1 = 50%, idle 0.
- * Verify pinout, coil current and Drain peak voltage on actual hardware.
+/* MB6 TimeSync v0.4.9 - original ESP32-WROOM, Arduino ESP32 3.x.
+ * Shared 5V USB supply for ESP32 and L9110S.
+ * L9110S: GPIO25 -> A-IA, GPIO26 -> A-IB. Use a 3.3V-compatible input path.
+ * USB 5V -> VCC, ESP32 GND -> L9110S GND. No MT3608 required.
+ * Coil 0.16mH and capacitor 45nF in parallel across Motor A terminals.
+ * One MCPWM timer generates opposite phases (~60.06kHz, 50%); both LOW when idle.
  * OLED SH1106 1.3": VCC 3V3, GND, SDA21, SCL22.
  * WiFi stays ON. Auto windows: 8 minutes. Manual: 10 minutes.
  * Configurable daily TX/sleep/wake times in MY 24h format.
  * Auto Deep Sleep defaults OFF. Wake time is saved, wake enable is RTC-only.
  * Status, Konfig and durable rolling Log (30 entries) in the Web UI.
  * Auto wake is RTC-only; power loss / non-timer reset disables it.
- * ESP32 sleep does not cut USB power to MT3608 or the board power LED.
+ * ESP32 sleep does not cut USB power to L9110S or the board power LED.
  * Fill WiFi placeholders locally before upload.
  */
 #include <Arduino.h>
@@ -35,15 +30,14 @@
 #include <esp_sntp.h>
 #include <sys/time.h>
 #include "mb6_config.h"
+#include "mb6_carrier.h"
 #include "mb6_log.h"
 
 // Isi maklumat Wi-Fi sendiri sebelum upload.
 constexpr char WIFI_SSID[]="NAMA_WIFI_2_4GHZ";
 constexpr char WIFI_PASSWORD[]="KATA_LALUAN_WIFI";
 
-constexpr uint8_t TX_PIN=25;
 constexpr uint8_t PIN_SDA=21, PIN_SCL=22;
-constexpr uint32_t CARRIER_HZ=60000;
 constexpr int MANUAL_TX_MINUTES=10;
 constexpr int64_t MAX_NTP_AGE_US=2LL*3600*1000000;
 constexpr uint32_t NTP_INTERVAL_MS=3600000;
@@ -213,6 +207,7 @@ RTC_DATA_ATTR int64_t sleepTraceTargetUs=0;
 String bootInfo="--",sleepEvidence="No retained sleep record";
 portMUX_TYPE stateMux=portMUX_INITIALIZER_UNLOCKED;
 jjy::Engine engine;
+mb6::Carrier carrier;
 esp_timer_handle_t envelopeTimer=nullptr;
 Adafruit_SH1106G oled(128,64,&Wire,-1);
 WebServer server(80);
@@ -426,9 +421,8 @@ void onEnvelope(void *) {
     !s.outputFault && txRequested(s,mono,m),s.generation});
   bool fault=false;
   if(out.gate!=gateWasOn) {
-    if(ledcWrite(TX_PIN,out.gate?1:0)) gateWasOn=out.gate;
+    if(carrier.setEnabled(out.gate)) gateWasOn=out.gate;
     else {
-      ledcWrite(TX_PIN,0);
       gateWasOn=false;
       fault=true;
       out.gate=false;
@@ -495,6 +489,7 @@ String wakeupStatus() {
     static_cast<int64_t>(time(nullptr))*mb6::power::US,shutdownPolicy.deadlineUtc(),s.cfg.wake)/mb6::power::US,true);
 }
 void shutdownFailed(const char *reason) {
+  mb6::Carrier::disconnectLow();
   shutdownFault=true;
   hardwareOk=false;
   portENTER_CRITICAL(&stateMux);
@@ -506,7 +501,7 @@ void enterScheduledSleep() {
   // Freeze NTP generation changes before requesting the timer's mute handshake.
   stopNtpClient();
   // Mute through the same generation handshake used for Preferences writes.
-  // Wait for the timer callback to observe inhibit BEFORE touching LEDC/GPIO.
+  // Wait for the timer callback to observe inhibit BEFORE touching MCPWM/GPIO.
   portENTER_CRITICAL(&stateMux);
   shared.inhibit=true;
   ++shared.generation;
@@ -527,18 +522,15 @@ void enterScheduledSleep() {
     shutdownFailed("TX timer did not stop");
     return;
   }
-  ledcWrite(TX_PIN,0);
-  ledcDetach(TX_PIN);
-  pinMode(TX_PIN,OUTPUT);
-  digitalWrite(TX_PIN,LOW);
-  // GPIO25 is RTC-capable on the original ESP32. Latch LOW throughout sleep
-  // so TC4420 INPUT stays LOW and the MOSFET stays OFF with 12V still powered.
-  const gpio_num_t tx=static_cast<gpio_num_t>(TX_PIN);
-  if(rtc_gpio_init(tx)!=ESP_OK || rtc_gpio_set_level(tx,0)!=ESP_OK ||
-     rtc_gpio_set_direction(tx,RTC_GPIO_MODE_OUTPUT_ONLY)!=ESP_OK ||
-     rtc_gpio_hold_en(tx)!=ESP_OK) {
-    shutdownFailed("could not hold GPIO25 LOW");
-    return;
+  mb6::Carrier::disconnectLow();
+  // Both L9110S inputs must stay LOW while the 5V module is still powered.
+  for(gpio_num_t tx:mb6::TX_PINS) {
+    if(rtc_gpio_init(tx)!=ESP_OK || rtc_gpio_set_level(tx,0)!=ESP_OK ||
+       rtc_gpio_set_direction(tx,RTC_GPIO_MODE_OUTPUT_ONLY)!=ESP_OK ||
+       rtc_gpio_hold_en(tx)!=ESP_OK) {
+      shutdownFailed("could not hold GPIO25/GPIO26 LOW");
+      return;
+    }
   }
   // Clear all old wake sources; only the optional timer may wake this sleep.
   if(esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL)!=ESP_OK) {
@@ -816,7 +808,7 @@ fieldset{margin:0;padding:0;border:0;min-width:0}legend{padding:0}.savebar{displ
 .meta{display:block;color:var(--accent);font-size:.84rem;margin-bottom:3px}
 [hidden]{display:none!important}
 </style></head><body><main>
-<header><h1>MB6 TimeSync</h1><p class="sub">JJY 60 kHz · SIRIM / Cloudflare NTP · Malaysia UTC+8 · v0.4.8</p></header>
+<header><h1>MB6 TimeSync</h1><p class="sub">JJY 60 kHz · SIRIM / Cloudflare NTP · Malaysia UTC+8 · v0.4.9</p></header>
 <p id="connection" role="status">Menyambung…</p>
 <nav role="tablist" aria-label="Menu MB6">
 <button id="tabStatus" type="button" role="tab" aria-controls="panelStatus" aria-selected="true">Status</button>
@@ -1158,13 +1150,14 @@ void drawScreen() {
   oled.display();
 }
 void setup() {
-  // Release any RTC hold left by a previous scheduled sleep / external reset.
-  const gpio_num_t tx=static_cast<gpio_num_t>(TX_PIN);
-  rtc_gpio_hold_dis(tx);
-  rtc_gpio_deinit(tx);
-  pinMode(TX_PIN,OUTPUT);
-  digitalWrite(TX_PIN,LOW);
-  pinMode(26,INPUT);
+  // Route both GPIO latches LOW before releasing the RTC holds from deep sleep.
+  mb6::Carrier::disconnectLow();
+  for(gpio_num_t tx:mb6::TX_PINS) {
+    rtc_gpio_set_level(tx,0);
+    rtc_gpio_hold_dis(tx);
+    rtc_gpio_deinit(tx);
+  }
+  mb6::Carrier::disconnectLow();
   pinMode(27,INPUT);
   Serial.begin(115200);
   openLog();
@@ -1213,9 +1206,7 @@ void setup() {
     recordEvent("Ralat","Settings flash unavailable");
   }
   while(flushLog()) {}
-  hardwareOk=ledcSetClockSource(LEDC_USE_APB_CLK)
-    && ledcAttachChannel(TX_PIN,CARRIER_HZ,1,0);
-  if(hardwareOk) hardwareOk=ledcWrite(TX_PIN,0);
+  hardwareOk=carrier.begin();
   Wire.begin(PIN_SDA,PIN_SCL);
   Wire.setClock(400000);
   for(uint8_t addr:{0x3C,0x3D}){
@@ -1244,13 +1235,12 @@ void setup() {
       hardwareOk=esp_timer_start_periodic(envelopeTimer,1000)==ESP_OK;
   }
   if(!hardwareOk){
-    ledcWrite(TX_PIN,0);
-    digitalWrite(TX_PIN,LOW);
-    recordEvent("Ralat","Could not initialise TX output");
+    mb6::Carrier::disconnectLow();
+    recordEvent("Ralat","Could not initialise L9110S carrier output");
     outputFaultLogged=true;
   }
   Serial.println(
-    "MB6 TimeSync v0.4.8: type s for IP/status, or check the router after Wi-Fi connects.");
+    "MB6 TimeSync v0.4.9: type s for IP/status, or check the router after Wi-Fi connects.");
   serialCommand('?');
 }
 void loop() {
