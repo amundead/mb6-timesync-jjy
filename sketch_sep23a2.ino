@@ -1,4 +1,4 @@
-/* MB6 TimeSync v0.4.9 - original ESP32-WROOM, Arduino ESP32 3.x.
+/* MB6 TimeSync v0.4.9-freq-test - original ESP32-WROOM, Arduino ESP32 3.x.
  * Shared 5V USB supply for ESP32 and L9110S.
  * L9110S: GPIO25 -> A-IA, GPIO26 -> A-IB. Use a 3.3V-compatible input path.
  * USB 5V -> VCC, ESP32 GND -> L9110S GND. No MT3608 required.
@@ -808,7 +808,7 @@ fieldset{margin:0;padding:0;border:0;min-width:0}legend{padding:0}.savebar{displ
 .meta{display:block;color:var(--accent);font-size:.84rem;margin-bottom:3px}
 [hidden]{display:none!important}
 </style></head><body><main>
-<header><h1>MB6 TimeSync</h1><p class="sub">JJY 60 kHz · SIRIM / Cloudflare NTP · Malaysia UTC+8 · v0.4.9</p></header>
+<header><h1>MB6 TimeSync</h1><p class="sub">JJY 60 kHz · SIRIM / Cloudflare NTP · Malaysia UTC+8 · v0.4.9-freq-test</p></header>
 <p id="connection" role="status">Menyambung…</p>
 <nav role="tablist" aria-label="Menu MB6">
 <button id="tabStatus" type="button" role="tab" aria-controls="panelStatus" aria-selected="true">Status</button>
@@ -1240,7 +1240,7 @@ void setup() {
     outputFaultLogged=true;
   }
   Serial.println(
-    "MB6 TimeSync v0.4.9: type s for IP/status, or check the router after Wi-Fi connects.");
+    "MB6 TimeSync v0.4.9-freq-test: type s for IP/status, or check the router after Wi-Fi connects.");
   serialCommand('?');
 }
 void loop() {

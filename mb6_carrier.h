@@ -9,9 +9,11 @@ namespace mb6 {
 constexpr gpio_num_t TX_A=GPIO_NUM_25, TX_B=GPIO_NUM_26;
 constexpr gpio_num_t TX_PINS[]={TX_A,TX_B};
 constexpr unsigned CARRIER_TARGET_HZ=60000;
-constexpr unsigned CARRIER_RESOLUTION_HZ=40000000;
-// An even number of ticks gives equal halves: 40 MHz / 666 ≈ 60.06 kHz.
-constexpr unsigned CARRIER_HALF_TICKS=(CARRIER_RESOLUTION_HZ+CARRIER_TARGET_HZ)/(2*CARRIER_TARGET_HZ);
+constexpr unsigned CARRIER_RESOLUTION_HZ=160000000;
+// Round to the nearest whole period: 160 MHz / 2667 ≈ 59,992.50 Hz.
+// The complementary phases differ by one tick (6.25 ns); no dead time is added.
+constexpr unsigned CARRIER_PERIOD_TICKS=(CARRIER_RESOLUTION_HZ+CARRIER_TARGET_HZ/2)/CARRIER_TARGET_HZ;
+constexpr unsigned CARRIER_HALF_TICKS=CARRIER_PERIOD_TICKS/2;
 
 class Carrier {
  public:
@@ -28,10 +30,10 @@ class Carrier {
     disconnectLow();
     mcpwm_timer_config_t timer={};
     timer.group_id=0;
-    timer.clk_src=MCPWM_TIMER_CLK_SRC_DEFAULT;
+    timer.clk_src=MCPWM_TIMER_CLK_SRC_PLL160M;
     timer.resolution_hz=CARRIER_RESOLUTION_HZ;
     timer.count_mode=MCPWM_TIMER_COUNT_MODE_UP;
-    timer.period_ticks=2*CARRIER_HALF_TICKS;
+    timer.period_ticks=CARRIER_PERIOD_TICKS;
 
     mcpwm_operator_config_t oper={};
     oper.group_id=timer.group_id;

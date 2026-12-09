@@ -18,7 +18,7 @@ void esp_rom_gpio_connect_out_signal(uint32_t pin,uint32_t sel,bool invert,bool 
   switchedToGpio[idx(pin)]=true;
 }
 esp_err_t mcpwm_new_timer(const mcpwm_timer_config_t *c,Timer **t){
-  assert(c->count_mode==MCPWM_TIMER_COUNT_MODE_UP);
+  assert(c->count_mode==MCPWM_TIMER_COUNT_MODE_UP && c->clk_src==MCPWM_TIMER_CLK_SRC_PLL160M);
   timer={c->resolution_hz,c->period_ticks};*t=&timer;return ESP_OK;
 }
 esp_err_t mcpwm_new_operator(const mcpwm_operator_config_t *,Operator **o){*o=&oper;return ESP_OK;}
@@ -63,14 +63,19 @@ int main(){
   mb6::Carrier carrier;
   assert(carrier.begin() && started);
   assert(gen[0].oper==gen[1].oper && gen[0].oper->timer==&timer);
-  assert(timer.resolution==40000000 && timer.period==666 && compare.tick==333);
+  assert(timer.resolution==160000000);
+  const double carrierHz=static_cast<double>(timer.resolution)/timer.period;
+  assert(carrierHz>=59992 && carrierHz<=60008);
   allLow();
   for(int gate=0;gate<3;++gate) {
     assert(carrier.setEnabled(true));
+    int highA=0,highB=0;
     for(unsigned i=0;i<timer.period;++i){
-      assert(at(0,i)==int(i<timer.period/2));
-      assert(at(1,i)==int(i>=timer.period/2));
+      const int a=at(0,i),b=at(1,i);
+      assert(a+b==1 && a==int(i<compare.tick));
+      highA+=a;highB+=b;
     }
+    assert(highA>0 && highB>0 && highB-highA==1);
     assert(carrier.setEnabled(false));
     allLow();
   }

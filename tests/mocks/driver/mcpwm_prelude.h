@@ -10,7 +10,7 @@ using mcpwm_timer_handle_t=Timer *;
 using mcpwm_oper_handle_t=Operator *;
 using mcpwm_cmpr_handle_t=Comparator *;
 using mcpwm_gen_handle_t=Generator *;
-constexpr int MCPWM_TIMER_CLK_SRC_DEFAULT=0,MCPWM_TIMER_COUNT_MODE_UP=1;
+constexpr int MCPWM_TIMER_CLK_SRC_PLL160M=1,MCPWM_TIMER_COUNT_MODE_UP=1;
 constexpr int MCPWM_TIMER_DIRECTION_UP=1,MCPWM_TIMER_EVENT_EMPTY=1,MCPWM_TIMER_START_NO_STOP=1;
 struct mcpwm_timer_config_t {int group_id,clk_src;unsigned resolution_hz;int count_mode;unsigned period_ticks;};
 struct mcpwm_operator_config_t {int group_id;};
