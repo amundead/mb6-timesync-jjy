@@ -16,9 +16,9 @@ Nama repositori: [`amundead/mb6-timesync-jjy`](https://github.com/amundead/mb6-t
 
 Branch [`0.4.9`](https://github.com/amundead/mb6-timesync-jjy/tree/0.4.9) menggunakan satu timer MCPWM 160 MHz dengan 2667 tick setiap kitaran. Frekuensi pembawa nominal ialah **59,992.50 Hz** (−7.50 Hz daripada sasaran), berbanding **60,060.06 Hz** pada binaan awal v0.4.9 (40 MHz ÷ 666). Nilai ini dikira daripada tetapan timer; frekuensi sebenar pada board belum diukur.
 
-D25 dan D26 bertukar serentak dalam fasa bertentangan, dengan bahagian HIGH 1333 dan 1334 tick (~49.98% dan ~50.02%). Kedua-dua output kekal LOW di antara denyutan JJY, selepas Stop dan semasa deep sleep. Format JJY, jadual dan tetapan dikekalkan. Patch ini tidak menambah *dead time*.
+D25 dan D26 memandu dalam fasa bertentangan. Pada setiap pertukaran, pin yang HIGH turun dahulu; kedua-dua pin kekal LOW selama **250 ns (40 tick)** sebelum pin satu lagi naik. Tempoh HIGH ialah 1293 tick pada D25 dan 1294 tick pada D26 (kira-kira 48.5% setiap pin). Kedua-duanya juga kekal LOW di antara denyutan JJY, selepas Stop dan semasa deep sleep. Format JJY, jadual dan tetapan dikekalkan.
 
-Pengguna melaporkan jam berjaya sync pada **7 m** dengan [binaan ujian frekuensi](https://github.com/amundead/mb6-timesync-jjy/commit/90440d84f1c5e01e5f7894c61ade9266b7e485bd). v0.4.9 menggunakan kod pembawa yang sama. Jarak boleh berubah mengikut pemasangan dan orientasi jam.
+Pengguna melaporkan jam berjaya sync pada **7 m** dengan [binaan ujian frekuensi tanpa dead time](https://github.com/amundead/mb6-timesync-jjy/commit/90440d84f1c5e01e5f7894c61ade9266b7e485bd). Untuk menilai perubahan ini, ulang **Manual TX** pada jarak, orientasi dan bekalan yang sama. Periksa kejayaan sync pada jam dan keadaan modul semasa TX. Jarak dan bentuk gelombang binaan 250 ns belum disahkan pada perkakasan.
 
 ### Sambungan L9110S
 
@@ -102,7 +102,7 @@ Konfigurasi perkakasan terdahulu menggunakan **USB 5 V → MT3608 sekitar 12 V �
 | Paparan NTP | Msg/Web UI, OLED dan Serial menunjukkan pelayan yang sedang dicuba serta sumber sync terakhir |
 | Tempoh dan jadual | Auto **8 minit**, Manual **10 minit**; sehingga 12 waktu HH:MM boleh disunting dalam Konfig |
 | Wi-Fi / sleep | Wi-Fi aktif ketika berjaga. Waktu tidur/bangun boleh diubah. Auto Deep Sleep menunggu TX tamat; tanda Auto Wakeup kembali OFF selepas bekalan putus/reset biasa. |
-| Pengesahan | Ujian host MCPWM (simulasi), jadual, sleep/wake, log dan Web UI lulus. Pengguna melaporkan sync 7 m pada binaan ujian dengan kod pembawa yang sama. |
+| Pengesahan | Ujian host MCPWM (simulasi), jadual, sleep/wake, log dan Web UI lulus. Rekod 7 m adalah daripada binaan tanpa dead time. |
 
 Firmware repo menggunakan **SIRIM sebagai pelayan utama** dan **Cloudflare sebagai backup**. MY Pool telah dikeluarkan daripada konfigurasi. Ia menggunakan **NTP/SNTP biasa, bukan NTS**. SSID dan kata laluan dalam versi GitHub ialah placeholder yang perlu diisi sebelum upload.
 
@@ -546,7 +546,7 @@ Jalankan ujian host dengan Python 3, `g++` dan Node.js:
 python3 tests/check_schedule.py
 ```
 
-Ujian menggunakan logik/handler firmware sebenar dengan perkakasan simulasi, dan JavaScript sebenar daripada Web UI. Merangkumi migrasi jadual, TX merentas tengah malam, waktu tidur/bangun tersuai, penangguhan tidur sewaktu TX, kegagalan simpan/timer, log 30 rekod selepas simulasi reboot, serta interaksi tab dan penyuntingan. Ujian pembawa mengesahkan satu timer, frekuensi nominal dalam ±8 Hz daripada sasaran, dua output bertentangan dengan beza lebar satu tick, kedua-dua pin LOW selepas mute dan apabila satu output gagal, serta hold kedua-dua GPIO sebelum tidur. Pengguna melaporkan sync pada 7 m dengan binaan ujian; bentuk gelombang pada board belum diukur. Binaan akhir dengan label v0.4.9 belum diuji semula pada board.
+Ujian menggunakan logik/handler firmware sebenar dengan perkakasan simulasi, dan JavaScript sebenar daripada Web UI. Merangkumi migrasi jadual, TX merentas tengah malam, waktu tidur/bangun tersuai, penangguhan tidur sewaktu TX, kegagalan simpan/timer, log 30 rekod selepas simulasi reboot, serta interaksi tab dan penyuntingan. Ujian pembawa mengesahkan satu timer, frekuensi nominal dalam ±8 Hz daripada sasaran, dua sela 40 tick apabila kedua-dua pin LOW, dan kedua-dua output LOW selepas mute atau apabila satu output gagal. Ujian tidur mengesahkan hold kedua-dua GPIO. Kompilasi Arduino ESP32 dan pengukuran pada board untuk binaan ini belum disahkan.
 
 Untuk ujian board berjadual dalam tempoh pendek tanpa butang diagnostik, gunakan **Stop TX + Auto OFF**, pilih waktu tidur beberapa minit ke hadapan serta waktu bangun dua minit selepas itu, tandakan kedua-dua pilihan kuasa, dan simpan. Biarkan USB tersambung. Selepas bangun, semak `wake=TIMER` di Status dan jejak tidur/bangun di Log. Pulihkan jadual sebenar selepas selesai.
 

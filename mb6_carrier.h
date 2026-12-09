@@ -11,9 +11,12 @@ constexpr gpio_num_t TX_PINS[]={TX_A,TX_B};
 constexpr unsigned CARRIER_TARGET_HZ=60000;
 constexpr unsigned CARRIER_RESOLUTION_HZ=160000000;
 // Round to the nearest whole period: 160 MHz / 2667 ≈ 59,992.50 Hz.
-// The complementary phases differ by one tick (6.25 ns); no dead time is added.
 constexpr unsigned CARRIER_PERIOD_TICKS=(CARRIER_RESOLUTION_HZ+CARRIER_TARGET_HZ/2)/CARRIER_TARGET_HZ;
 constexpr unsigned CARRIER_HALF_TICKS=CARRIER_PERIOD_TICKS/2;
+constexpr unsigned CARRIER_DEAD_TIME_NS=250;
+constexpr unsigned CARRIER_DEAD_TICKS=(CARRIER_RESOLUTION_HZ*1ULL*CARRIER_DEAD_TIME_NS+999999999)/1000000000;
+static_assert(CARRIER_DEAD_TICKS>0 && CARRIER_DEAD_TICKS<CARRIER_HALF_TICKS,
+              "Dead time must be shorter than either carrier phase");
 
 class Carrier {
  public:
@@ -35,16 +38,11 @@ class Carrier {
     timer.count_mode=MCPWM_TIMER_COUNT_MODE_UP;
     timer.period_ticks=CARRIER_PERIOD_TICKS;
 
-    mcpwm_operator_config_t oper={};
-    oper.group_id=timer.group_id;
-    mcpwm_comparator_config_t compare={};
+    // Both outputs share one counter. Drop B at zero and A at the midpoint;
+    // delay the opposite rising edge at each transition so both pins go LOW.
     if(mcpwm_new_timer(&timer,&timer_)!=ESP_OK ||
-       mcpwm_new_operator(&oper,&operator_)!=ESP_OK ||
-       mcpwm_operator_connect_timer(operator_,timer_)!=ESP_OK ||
-       mcpwm_new_comparator(operator_,&compare,&compare_)!=ESP_OK ||
-       mcpwm_comparator_set_compare_value(compare_,CARRIER_HALF_TICKS)!=ESP_OK ||
-       !output(TX_A,a_,MCPWM_GEN_ACTION_HIGH,MCPWM_GEN_ACTION_LOW) ||
-       !output(TX_B,b_,MCPWM_GEN_ACTION_LOW,MCPWM_GEN_ACTION_HIGH) ||
+       !output(timer.group_id,TX_A,a_,CARRIER_DEAD_TICKS,CARRIER_HALF_TICKS) ||
+       !output(timer.group_id,TX_B,b_,CARRIER_HALF_TICKS+CARRIER_DEAD_TICKS,0) ||
        mcpwm_timer_enable(timer_)!=ESP_OK ||
        mcpwm_timer_start_stop(timer_,MCPWM_TIMER_START_NO_STOP)!=ESP_OK) {
       disconnectLow();
@@ -54,7 +52,7 @@ class Carrier {
   }
 
   bool setEnabled(bool enabled) {
-    // Both generators share a timer and midpoint. Force physical LOW when gated off;
+    // Both generators use non-inverted outputs. Force physical LOW when gated off;
     // permanently inverting the second pin would leave the bridge driving at idle.
     const int level=enabled?-1:0;
     const esp_err_t a=mcpwm_generator_set_force_level(a_,level,true);
@@ -66,21 +64,35 @@ class Carrier {
   }
 
  private:
-  bool output(gpio_num_t pin,mcpwm_gen_handle_t &gen,mcpwm_generator_action_t start,
-              mcpwm_generator_action_t midpoint) {
+  static bool compareAction(mcpwm_oper_handle_t oper,mcpwm_gen_handle_t gen,
+                            unsigned tick,mcpwm_generator_action_t action) {
+    mcpwm_comparator_config_t cfg={};
+    mcpwm_cmpr_handle_t compare=nullptr;
+    return mcpwm_new_comparator(oper,&cfg,&compare)==ESP_OK &&
+      mcpwm_comparator_set_compare_value(compare,tick)==ESP_OK &&
+      mcpwm_generator_set_action_on_compare_event(gen,
+        MCPWM_GEN_COMPARE_EVENT_ACTION(MCPWM_TIMER_DIRECTION_UP,compare,action))==ESP_OK;
+  }
+
+  bool output(int group,gpio_num_t pin,mcpwm_gen_handle_t &gen,unsigned rise,unsigned fall) {
+    // Use a second operator on the same timer: the classic ESP32 has only
+    // two comparators per operator and these waveforms need three in total.
+    mcpwm_operator_config_t operCfg={};
+    operCfg.group_id=group;
+    mcpwm_oper_handle_t oper=nullptr;
     mcpwm_generator_config_t cfg={};
     cfg.gen_gpio_num=pin;
-    return mcpwm_new_generator(operator_,&cfg,&gen)==ESP_OK &&
+    return mcpwm_new_operator(&operCfg,&oper)==ESP_OK &&
+      mcpwm_operator_connect_timer(oper,timer_)==ESP_OK &&
+      mcpwm_new_generator(oper,&cfg,&gen)==ESP_OK &&
       mcpwm_generator_set_force_level(gen,0,true)==ESP_OK &&
       mcpwm_generator_set_action_on_timer_event(gen,
-        MCPWM_GEN_TIMER_EVENT_ACTION(MCPWM_TIMER_DIRECTION_UP,MCPWM_TIMER_EVENT_EMPTY,start))==ESP_OK &&
-      mcpwm_generator_set_action_on_compare_event(gen,
-        MCPWM_GEN_COMPARE_EVENT_ACTION(MCPWM_TIMER_DIRECTION_UP,compare_,midpoint))==ESP_OK;
+        MCPWM_GEN_TIMER_EVENT_ACTION(MCPWM_TIMER_DIRECTION_UP,MCPWM_TIMER_EVENT_EMPTY,MCPWM_GEN_ACTION_LOW))==ESP_OK &&
+      compareAction(oper,gen,rise,MCPWM_GEN_ACTION_HIGH) &&
+      (fall==0 || compareAction(oper,gen,fall,MCPWM_GEN_ACTION_LOW));
   }
 
   mcpwm_timer_handle_t timer_=nullptr;
-  mcpwm_oper_handle_t operator_=nullptr;
-  mcpwm_cmpr_handle_t compare_=nullptr;
   mcpwm_gen_handle_t a_=nullptr,b_=nullptr;
 };
 }

@@ -1,11 +1,12 @@
 #pragma once
 #include "gpio.h"
 
-struct Timer {unsigned resolution, period;};
-struct Operator {Timer *timer;};
+struct Timer {unsigned resolution, period;int group;};
+struct Operator {Timer *timer;int group;unsigned numComparators;};
 struct Comparator {Operator *oper;unsigned tick;};
 enum mcpwm_generator_action_t {MCPWM_GEN_ACTION_LOW,MCPWM_GEN_ACTION_HIGH};
-struct Generator {Operator *oper;int pin,forced;mcpwm_generator_action_t start,end;};
+struct ComparatorAction {Comparator *comparator;mcpwm_generator_action_t action;};
+struct Generator {Operator *oper;int pin,forced;mcpwm_generator_action_t start;ComparatorAction actions[2];};
 using mcpwm_timer_handle_t=Timer *;
 using mcpwm_oper_handle_t=Operator *;
 using mcpwm_cmpr_handle_t=Comparator *;
