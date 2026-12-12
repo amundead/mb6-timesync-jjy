@@ -405,10 +405,10 @@ void serviceNtp() {
     const SharedState latest=snapshot();
     ntpSyncSeen=latest.ntpSyncCount;
     ntpNextAttempt=mono+static_cast<int64_t>(NTP_INTERVAL_MS)*1000;
-    const bool sourceChanged=latest.ntpSource!=lastReportedNtpSource;
+    const bool persistSync=latest.ntpSource!=lastReportedNtpSource;
     lastReportedNtpSource=latest.ntpSource;
     setNtpMessage(String("NTP synced: ")+ntpSourceName(latest.ntpSource)+
-      " ("+ntpServerName(latest.ntpSource)+").",sourceChanged);
+      " ("+ntpServerName(latest.ntpSource)+").",persistSync);
     return;
   }
   if(ntpAttempt && mono-ntpAttemptStarted>=NTP_ATTEMPT_US) {
@@ -419,6 +419,8 @@ void serviceNtp() {
     if(previous==1)startNtpAttempt(2);
     else {
       ntpNextAttempt=mono+NTP_RETRY_US;
+      // Save the next successful sync as a recovery even on the same server.
+      lastReportedNtpSource=0;
       setNtpMessage("NTP: SIRIM + Cloudflare timeout; retry in 120s.",true);
     }
   } else if(!ntpAttempt && mono>=ntpNextAttempt) {

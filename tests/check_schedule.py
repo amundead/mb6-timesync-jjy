@@ -221,6 +221,10 @@ int main(){
  clockUs=ntpNextAttempt;serviceNtp();reply(1);assert(drain()==4);
  clockUs=ntpNextAttempt;serviceNtp();clockUs+=NTP_ATTEMPT_US;serviceNtp();
  clockUs+=NTP_ATTEMPT_US;serviceNtp();assert(drain()==6 && ntpAttempt==0);
+ // A full outage makes the next success significant, even on the same server.
+ clockUs=ntpNextAttempt;serviceNtp();assert(ntpAttempt==1);
+ reply(1);assert(drain()==7 && ntpMessage.find("NTP synced: SIRIM")==0);
+ clockUs=ntpNextAttempt;serviceNtp();reply(1);assert(drain()==7);
  recordEvent("Ralat","quote \"test\" and slash \\ and newline\n");
  while(flushLog()){}
  deviceLog=mb6::Log();openLog();

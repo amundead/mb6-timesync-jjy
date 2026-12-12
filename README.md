@@ -20,7 +20,7 @@ Branch [`0.4.8`](https://github.com/amundead/mb6-timesync-jjy/tree/0.4.8) dibina
 | --- | --- |
 | **Status** | Masa Malaysia, Wi-Fi dan NTP, mod/TX, slot dan jadual kuasa seterusnya, bingkai/abort dan sebab boot atau bangun |
 | **Konfig** | Manual, Stop TX, Sync NTP, sehingga 12 waktu TX harian, serta waktu dan checkbox Auto Deep Sleep / Auto Wakeup |
-| **Log** | 30 rekod terkini: sambungan Wi-Fi, sync NTP pertama atau pertukaran pelayan, timeout, reset/brownout, tidur/bangun dan ralat firmware |
+| **Log** | 30 rekod terkini: sambungan Wi-Fi, sync NTP pertama, pertukaran pelayan, timeout dan pemulihan, reset/brownout, tidur/bangun dan ralat firmware |
 
 Waktu dalam Konfig menggunakan format **HH:MM 24 jam, waktu Malaysia**. Klik **Simpan konfigurasi** selepas membuat perubahan. Slot lama 23:59 / 01:59 / 03:59, pilihan Auto TX dan Auto Deep Sleep dimuatkan daripada tetapan versi lama jika belum ada konfigurasi v0.4.8. Waktu tidur/bangun asal kekal sebagai nilai lalai (04:10 / 23:40).
 
@@ -538,7 +538,7 @@ Semasa boot, firmware menetapkan latch GPIO25 kepada LOW sebelum melepaskan pega
 
 ## Log dan pemulihan kuasa
 
-Tab **Log** memaparkan sehingga **30 rekod terbaru** dan menggantikan rekod paling lama secara automatik. Bagi NTP, firmware menyimpan sync pertama setiap kali boot, perubahan pelayan yang berjaya digunakan dan timeout. Percubaan dan sync rutin dengan pelayan yang sama masih muncul di Serial dan status semasa, tanpa mengambil slot log atau ditulis ke NVS. Rekod Wi-Fi, persediaan tidur, sebab bangun/boot dan ralat lain dikekalkan. Rekod ditulis ke flash ketika TX tidak aktif atau sebelum tidur; rekod yang sudah ditulis kekal selepas OFF/ON. Rekod terbaru yang masih menunggu simpanan boleh hilang jika bekalan putus tiba-tiba.
+Tab **Log** memaparkan sehingga **30 rekod terbaru** dan menggantikan rekod paling lama secara automatik. Bagi NTP, firmware menyimpan sync pertama setiap kali boot, perubahan pelayan yang berjaya digunakan, timeout dan sync pertama selepas kedua-dua pelayan timeout. Sync pemulihan direkodkan walaupun menggunakan pelayan yang sama seperti sebelum timeout. Percubaan dan sync rutin dengan pelayan yang sama masih muncul di Serial dan status semasa, tanpa mengambil slot log atau ditulis ke NVS. Rekod Wi-Fi, persediaan tidur, sebab bangun/boot dan ralat lain dikekalkan. Rekod ditulis ke flash ketika TX tidak aktif atau sebelum tidur; rekod yang sudah ditulis kekal selepas OFF/ON. Rekod terbaru yang masih menunggu simpanan boleh hilang jika bekalan putus tiba-tiba.
 
 Log `POWER_ON` ialah bukti boot biasa selepas kuasa tersedia, termasuk pemasangan pertama. Ia tidak boleh memberitahu bila atau kenapa bekalan sebelumnya terputus. `BROWNOUT` atau sebab watchdog direkod jika dilaporkan oleh ESP32. Kejadian sebelum jam sah dipaparkan dengan masa `--`. **Previous sleep (RTC)** pada tab Status berbeza daripada Log dalam flash; jejak RTC tidak kekal selepas putus kuasa/reset biasa.
 
