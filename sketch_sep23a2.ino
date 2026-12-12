@@ -26,7 +26,10 @@
 #include <Preferences.h>
 #include <esp_system.h>
 #include <esp_sleep.h>
+#include <driver/gpio.h>
 #include <driver/rtc_io.h>
+#include <esp_rom_gpio.h>
+#include <soc/gpio_sig_map.h>
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SH110X.h>
@@ -140,10 +143,15 @@ Output Engine::tick(const Input &in) {
   }
   const int64_t minute=in.utcUs/MINUTE;
   const int64_t phase=in.utcUs%MINUTE;
+  constexpr int64_t FRAME_START_US=20000;
   bool discontinuity=false;
   if(seen_) {
     const int64_t dm=in.monoUs-lastMono_, dw=in.utcUs-lastUtc_;
-    discontinuity = dm<0 || dm>5000 || llabs(dw-dm)>5000 ||
+    // Allow a late callback only across a normal minute boundary. The
+    // existing gap and clock-step checks still protect an in-flight frame.
+    const bool lateStart=dm<=FRAME_START_US && minute==lastUtc_/MINUTE+1 &&
+                         phase<FRAME_START_US;
+    discontinuity = dm<0 || (dm>5000 && !lateStart) || llabs(dw-dm)>5000 ||
                     generation_!=in.syncGeneration;
   }
   seen_=true;
@@ -161,7 +169,7 @@ Output Engine::tick(const Input &in) {
   }
   if(active_ && frameMinute_!=minute) active_=false;
   if(!active_ && in.trusted && in.requested &&
-     minute!=blockedMinute_ && phase<3000) {
+     minute!=blockedMinute_ && phase<FRAME_START_US) {
     const Civil t=civil(in.utcUs/SECOND,9);
     if(!specialMinute(t.minute)) {
       frame_=encode(t);
@@ -224,7 +232,7 @@ bool outputFaultLogged=false;
 bool oledOk=false, hardwareOk=false, prefsOk=false, saveOk=true;
 uint32_t lastScreen=0,lastReconnect=0;
 String csrfToken;
-uint8_t ntpAttempt=0;
+uint8_t ntpAttempt=0,lastReportedNtpSource=0;
 uint32_t ntpSyncSeen=0,ntpEvent=0;
 int64_t ntpAttemptStarted=0,ntpNextAttempt=0;
 bool ntpWiFiWasConnected=false,wifiWaitLogged=false;
@@ -271,10 +279,11 @@ const char *ntpSourceName(uint8_t source) {
 const char *ntpServerName(uint8_t source) {
   return source==1?NTP_SERVER_1:source==2?NTP_SERVER_2:"--";
 }
-void setNtpMessage(const String &message) {
+void setNtpMessage(const String &message,bool persist=false) {
   ntpMessage=message;
   ++ntpEvent;
-  recordEvent("NTP",message);
+  if(persist)recordEvent("NTP",message);
+  else Serial.println(message);
 }
 void stopNtpClient() {
   esp_sntp_stop();
@@ -289,7 +298,7 @@ void startNtpAttempt(uint8_t source) {
   ntpAttemptStarted=esp_timer_get_time();
   setNtpMessage(String(source==2?"SIRIM timeout; NTP connecting: ":
                                 "NTP connecting: ")+
-                ntpSourceName(source)+" ("+ntpServerName(source)+").");
+                ntpSourceName(source)+" ("+ntpServerName(source)+").",source==2);
   // One configured server per attempt makes the responding source unambiguous.
   // SIRIM is tried first; Cloudflare is the backup after 30 seconds.
   configTime(0,0,ntpServerName(source),nullptr,nullptr);
@@ -396,8 +405,10 @@ void serviceNtp() {
     const SharedState latest=snapshot();
     ntpSyncSeen=latest.ntpSyncCount;
     ntpNextAttempt=mono+static_cast<int64_t>(NTP_INTERVAL_MS)*1000;
+    const bool sourceChanged=latest.ntpSource!=lastReportedNtpSource;
+    lastReportedNtpSource=latest.ntpSource;
     setNtpMessage(String("NTP synced: ")+ntpSourceName(latest.ntpSource)+
-      " ("+ntpServerName(latest.ntpSource)+").");
+      " ("+ntpServerName(latest.ntpSource)+").",sourceChanged);
     return;
   }
   if(ntpAttempt && mono-ntpAttemptStarted>=NTP_ATTEMPT_US) {
@@ -408,7 +419,7 @@ void serviceNtp() {
     if(previous==1)startNtpAttempt(2);
     else {
       ntpNextAttempt=mono+NTP_RETRY_US;
-      setNtpMessage("NTP: SIRIM + Cloudflare timeout; retry in 120s.");
+      setNtpMessage("NTP: SIRIM + Cloudflare timeout; retry in 120s.",true);
     }
   } else if(!ntpAttempt && mono>=ntpNextAttempt) {
     startNtpAttempt(1);
@@ -500,6 +511,18 @@ void shutdownFailed(const char *reason) {
   portENTER_CRITICAL(&stateMux);
   shared.outputFault=true;
   portEXIT_CRITICAL(&stateMux);
+  ledcWrite(TX_PIN,0);
+  ledcDetach(TX_PIN);
+  const gpio_num_t tx=static_cast<gpio_num_t>(TX_PIN);
+  // A sleep setup failure may leave the pad routed to RTC. Preload both
+  // output latches before releasing the hold, then disconnect PWM at the pad.
+  gpio_set_level(tx,0);
+  rtc_gpio_set_level(tx,0);
+  rtc_gpio_hold_dis(tx);
+  rtc_gpio_deinit(tx);
+  esp_rom_gpio_connect_out_signal(tx,SIG_GPIO_OUT_IDX,false,false);
+  pinMode(TX_PIN,OUTPUT);
+  digitalWrite(TX_PIN,LOW);
   recordEvent("Ralat",String("Shutdown error: ")+reason);
 }
 void enterScheduledSleep() {
@@ -1160,6 +1183,8 @@ void drawScreen() {
 void setup() {
   // Release any RTC hold left by a previous scheduled sleep / external reset.
   const gpio_num_t tx=static_cast<gpio_num_t>(TX_PIN);
+  gpio_set_level(tx,0);
+  rtc_gpio_set_level(tx,0);
   rtc_gpio_hold_dis(tx);
   rtc_gpio_deinit(tx);
   pinMode(TX_PIN,OUTPUT);

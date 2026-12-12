@@ -14,6 +14,8 @@ def part(start, end):
 logic = part("namespace jjy {", "#if !defined(CONFIG_IDF_TARGET_ESP32)")
 handlers = part("void shutdownFailed(", "String statusJson() {")
 log_io = part("// Only setup()/loop()", "const char *ntpSourceName")
+ntp = part("const char *ntpSourceName", "// Ikon kecil") + part("void serviceNtp() {", "void onEnvelope(")
+setup_tx = part("void setup() {", "  pinMode(26,INPUT);") + "}\n"
 json_output = part("inline void appendJsonText", "const char WEB_PAGE")
 shim = r'''
 #include <cassert>
@@ -57,6 +59,13 @@ void ledcDetach(int){events+="detach;";}
 constexpr int OUTPUT=1,LOW=0;
 void pinMode(int,int){}
 void digitalWrite(int,int v){assert(v==LOW);events+="low;";}
+constexpr int SIG_GPIO_OUT_IDX=256;
+int gpio_set_level(int pin,int v){assert(pin==TX_PIN && v==0);events+="latchLow;";return 0;}
+int rtc_gpio_hold_dis(int){events+="release;";return 0;}
+int rtc_gpio_deinit(int){events+="rtcOff;";return 0;}
+void esp_rom_gpio_connect_out_signal(int pin,int signal,bool inv,bool enInv){
+ assert(pin==TX_PIN && signal==SIG_GPIO_OUT_IDX && !inv && !enInv);events+="gpioRoute;";
+}
 int rtc_gpio_init(int){return failRtc?1:0;}
 int rtc_gpio_set_level(int,int v){assert(v==0);return 0;}
 int rtc_gpio_set_direction(int,int){return 0;}
@@ -68,7 +77,13 @@ struct {template<class T>void println(T){} void flush(){}}Serial;
 struct {void clearDisplay(){} void setTextSize(int){} void setCursor(int,int){} template<class T>void println(T){} void display(){} void oled_command(int){}}oled;
 uint32_t savedWakeToken=0,sleepTraceKind=0;
 int64_t sleepTraceTargetUs=0, clockUs=0;
-uint32_t ms=0,ntpSyncSeen=0;
+uint32_t ms=0,lastReconnect=0,ntpSyncSeen=0,ntpEvent=0;
+uint8_t ntpAttempt=0,lastReportedNtpSource=0;
+int64_t ntpAttemptStarted=0,ntpNextAttempt=0;
+bool ntpWiFiWasConnected=false,wifiWaitLogged=false;
+constexpr int64_t NTP_ATTEMPT_US=30000000,NTP_RETRY_US=120000000;
+constexpr int NTP_INTERVAL_MS=3600000;
+constexpr char NTP_SERVER_1[]="ntp1.sirim.my",NTP_SERVER_2[]="time.cloudflare.com";
 String ntpMessage="NTP test";
 #define portENTER_CRITICAL(x) ((void)0)
 #define portEXIT_CRITICAL(x) ((void)0)
@@ -100,19 +115,43 @@ struct {
  bool hasArg(const char *name){return args.count(name);}
 }server;
 constexpr int WL_CONNECTED=3;
-struct {int status(){return WL_CONNECTED;} void disconnect(bool){events+="wifiOff;";} void mode(int){}}WiFi;
+struct {
+ int status(){return WL_CONNECTED;}
+ void disconnect(bool){events+="wifiOff;";} void mode(int){}
+ struct {String toString(){return "192.0.2.1";}} ip;
+ auto localIP(){return ip;}
+}WiFi;
 int mockGettimeofday(timeval *tv,void*){tv->tv_sec=clockUs/1000000;tv->tv_usec=clockUs%1000000;return 0;}
 time_t mockTime(time_t*){return clockUs/1000000;}
 #define gettimeofday mockGettimeofday
 #define time mockTime
-void stopNtpClient(){}
-void startNtpAttempt(int){}
+void esp_sntp_stop(){}
+void esp_sntp_setservername(int,const char*){}
+void configTime(int,int,const char*,const char*,const char*){}
 String myTime(int64_t utc,bool){return utc>0?String("Local time"):String("--");}
 '''
 cases = r'''
 int main(){
  using namespace mb6::power;
  const int64_t day=20776LL*DAY-OFFSET;
+ const int64_t frame=(day+120)*US;
+ auto startFrame=[&](int64_t late,int64_t elapsed,uint32_t generation){
+   jjy::Engine e;
+   e.tick({frame-1,10000,true,false,0});
+   return e.tick({frame+late,10000+elapsed,true,true,generation}).active;
+ };
+ assert(startFrame(12000,12001,0));
+ assert(startFrame(19999,20000,0));
+ assert(!startFrame(20000,20001,0));
+ assert(!startFrame(12000,1000,0)); // wall clock jumped
+ assert(!startFrame(12000,12001,1)); // NTP generation changed
+ jjy::Engine active;
+ assert(active.tick({frame,0,true,true,0}).active);
+ assert(active.tick({frame+6000,6000,true,true,0}).aborted==1);
+
+ setup();
+ assert(events=="latchLow;release;rtcOff;low;");
+ events.clear();
  clockUs=(day+250*60)*US;
  shared={};shared.synced=true;shared.cfg=mb6::migrate(14,false);
  openLog();assert(logSaveOk);
@@ -158,6 +197,30 @@ int main(){
  prepare(true);failWake=true;enterScheduledSleep();assert(!slept && shutdownFault && events.find("wifiOff;")==std::string::npos);
  prepare(true);failRtc=true;enterScheduledSleep();assert(!slept && shutdownFault && events.find("timer;")==std::string::npos);
  prepare(true);failStop=true;enterScheduledSleep();assert(!slept && shutdownFault && events.find("hold;")==std::string::npos);
+ const std::string forcedLow="duty0;detach;latchLow;release;rtcOff;gpioRoute;low;";
+ assert(events=="stop;"+forcedLow && shared.outputFault);
+ prepare(true);ack=false;enterScheduledSleep();ack=true;
+ assert(!slept && shutdownFault && shared.outputFault && events==forcedLow);
+
+ // Exercise the actual NTP service and count writes, not just visible messages.
+ while(flushLog()){}
+ const int beforeNtp=logPrefs.writes;
+ ntpWiFiWasConnected=true;
+ auto drain=[&](){while(flushLog()){} return logPrefs.writes-beforeNtp;};
+ auto reply=[&](uint8_t source){shared.ntpSource=source;++shared.ntpSyncCount;serviceNtp();};
+ serviceNtp();assert(ntpAttempt==1 && drain()==0);
+ reply(1);assert(drain()==1 && ntpMessage.find("NTP synced: SIRIM")==0);
+ for(int hour=0;hour<24;++hour){
+   clockUs=ntpNextAttempt;const auto event=ntpEvent;
+   serviceNtp();assert(ntpAttempt==1);
+   reply(1);assert(ntpEvent==event+2 && drain()==1);
+ }
+ clockUs=ntpNextAttempt;serviceNtp();clockUs+=NTP_ATTEMPT_US;serviceNtp();
+ assert(ntpAttempt==2 && drain()==2);
+ reply(2);assert(drain()==3);
+ clockUs=ntpNextAttempt;serviceNtp();reply(1);assert(drain()==4);
+ clockUs=ntpNextAttempt;serviceNtp();clockUs+=NTP_ATTEMPT_US;serviceNtp();
+ clockUs+=NTP_ATTEMPT_US;serviceNtp();assert(drain()==6 && ntpAttempt==0);
  recordEvent("Ralat","quote \"test\" and slash \\ and newline\n");
  while(flushLog()){}
  deviceLog=mb6::Log();openLog();
@@ -172,10 +235,10 @@ with tempfile.TemporaryDirectory(prefix="mb6-048-") as tmp:
         return out
     subprocess.run([build(root/"tests"/"check_logic.cpp","logic")],check=True)
     source=Path(tmp)/"integration.cpp"
-    source.write_text(shim+logic+hardware+log_io+handlers+json_output+cases)
+    source.write_text(shim+logic+hardware+log_io+ntp+handlers+json_output+setup_tx+cases)
     result=subprocess.check_output([build(source,"integration")],text=True)
     log=json.loads(result)
     assert log["saved"] and log["entries"][0]["message"]=='quote "test" and slash \\ and newline\n'
     assert any("timer set" in e["message"] for e in log["entries"])
-    print("PASS: actual config save/stop handlers, TX-aware shutdown and custom RTC timer, failure paths and restored JSON log.",flush=True)
+    print("PASS: late TX start, fail-safe GPIO, RTC wake, NTP log filtering, config handlers and restored JSON log.",flush=True)
 subprocess.run(["node",str(root/"tests"/"check_web.cjs")],check=True)

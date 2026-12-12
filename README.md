@@ -20,7 +20,7 @@ Branch [`0.4.8`](https://github.com/amundead/mb6-timesync-jjy/tree/0.4.8) dibina
 | --- | --- |
 | **Status** | Masa Malaysia, Wi-Fi dan NTP, mod/TX, slot dan jadual kuasa seterusnya, bingkai/abort dan sebab boot atau bangun |
 | **Konfig** | Manual, Stop TX, Sync NTP, sehingga 12 waktu TX harian, serta waktu dan checkbox Auto Deep Sleep / Auto Wakeup |
-| **Log** | 30 rekod terkini: sambungan Wi-Fi, percubaan/sumber NTP, reset/brownout, tidur/bangun, serta ralat firmware yang dikesan |
+| **Log** | 30 rekod terkini: sambungan Wi-Fi, sync NTP pertama atau pertukaran pelayan, timeout, reset/brownout, tidur/bangun dan ralat firmware |
 
 Waktu dalam Konfig menggunakan format **HH:MM 24 jam, waktu Malaysia**. Klik **Simpan konfigurasi** selepas membuat perubahan. Slot lama 23:59 / 01:59 / 03:59, pilihan Auto TX dan Auto Deep Sleep dimuatkan daripada tetapan versi lama jika belum ada konfigurasi v0.4.8. Waktu tidur/bangun asal kekal sebagai nilai lalai (04:10 / 23:40).
 
@@ -481,6 +481,8 @@ Untuk integrasi: `GET /api/status` mengembalikan `slots` (setiap item mengandung
 
 Firmware v0.4.8 meminta NTP setiap satu jam dan menggunakan had usia masa dua jam. Paparan status TX datang daripada keadaan firmware, bukan sensor RF atau pengukuran antena.
 
+Bingkai JJY boleh bermula dalam **20 ms pertama** selepas sempadan minit jika callback lewat dengan jam masih stabil. Semakan lonjakan masa, pertukaran generasi NTP dan jurang callback melebihi 5 ms di dalam bingkai masih boleh membatalkan pancaran. Lebar denyutan dikira daripada masa sebenar dalam saat itu.
+
 ## Ujian dengan jam
 
 1. Semak pendawaian dan tunggu `WiFi:OK` serta `NTP:OK`.
@@ -532,9 +534,11 @@ Jadual tidur memerlukan NTP yang sah sekurang-kurangnya sekali semasa sesi boot;
 
 Timer RTC menggunakan kiraan tempoh, tidak memerlukan Wi-Fi semasa tidur, dan boleh sedikit tersasar. Kekalkan bekalan USB. Selepas bangun, ESP32 menyambung semula Wi-Fi/NTP sebelum TX. Deep sleep tidak memutuskan kuasa kepada MT3608; GPIO25 dipegang LOW semasa tidur.
 
+Semasa boot, firmware menetapkan latch GPIO25 kepada LOW sebelum melepaskan pegangan RTC. Jika persediaan deep sleep gagal, firmware menetapkan PWM kepada sifar, memutuskan LEDC daripada pin, memaksa GPIO25 LOW dan menyekat TX sehingga reset.
+
 ## Log dan pemulihan kuasa
 
-Tab **Log** memaparkan sehingga **30 rekod terbaru** dan menggantikan rekod paling lama secara automatik. Log meliputi sambungan/putus Wi-Fi, percubaan NTP SIRIM dan Cloudflare, sync/timeout, persediaan tidur, sebab bangun/boot dan ralat firmware yang dikesan. Rekod ditulis ke flash ketika TX tidak aktif atau sebelum tidur; rekod yang sudah ditulis kekal selepas OFF/ON. Rekod terbaru yang masih menunggu simpanan boleh hilang jika bekalan putus tiba-tiba.
+Tab **Log** memaparkan sehingga **30 rekod terbaru** dan menggantikan rekod paling lama secara automatik. Bagi NTP, firmware menyimpan sync pertama setiap kali boot, perubahan pelayan yang berjaya digunakan dan timeout. Percubaan dan sync rutin dengan pelayan yang sama masih muncul di Serial dan status semasa, tanpa mengambil slot log atau ditulis ke NVS. Rekod Wi-Fi, persediaan tidur, sebab bangun/boot dan ralat lain dikekalkan. Rekod ditulis ke flash ketika TX tidak aktif atau sebelum tidur; rekod yang sudah ditulis kekal selepas OFF/ON. Rekod terbaru yang masih menunggu simpanan boleh hilang jika bekalan putus tiba-tiba.
 
 Log `POWER_ON` ialah bukti boot biasa selepas kuasa tersedia, termasuk pemasangan pertama. Ia tidak boleh memberitahu bila atau kenapa bekalan sebelumnya terputus. `BROWNOUT` atau sebab watchdog direkod jika dilaporkan oleh ESP32. Kejadian sebelum jam sah dipaparkan dengan masa `--`. **Previous sleep (RTC)** pada tab Status berbeza daripada Log dalam flash; jejak RTC tidak kekal selepas putus kuasa/reset biasa.
 
